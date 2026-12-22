@@ -269,7 +269,7 @@ class MCC_Admin {
 				</td>
 			</tr>
 		</table>
-		<p class="description"><?php esc_html_e( 'Emails sent with Laposta show photos and files straight from this website, so do not delete them from the media library after sending.', 'mc-composer' ); ?></p>
+		<p class="description"><?php esc_html_e( 'Files behind buttons and links to YouTube videos in emails sent with Laposta run through this website. So keep those files in the media library and this plugin switched on after sending.', 'mc-composer' ); ?></p>
 		<?php
 	}
 
