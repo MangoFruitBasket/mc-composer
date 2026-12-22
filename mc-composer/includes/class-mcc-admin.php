@@ -161,6 +161,10 @@ class MCC_Admin {
 				</table>
 				<?php submit_button(); ?>
 			</form>
+			<p class="description"><?php
+				/* translators: %s: version number */
+				printf( esc_html__( 'Mailchimp Composer version %s', 'mc-composer' ), esc_html( MCC_VERSION ) );
+			?></p>
 		</div>
 		<?php
 	}
