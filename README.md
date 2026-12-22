@@ -1,6 +1,6 @@
 # Mailchimp Composer
 
-WordPress plugin for writing newsletters and sending them through Mailchimp.
+WordPress plugin for writing newsletters and sending them through Mailchimp or Laposta.
 
 ## Releasing a version
 

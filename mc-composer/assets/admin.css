@@ -45,3 +45,6 @@
 /* Required title fields */
 .mcc-required { color: #b32d2e; font-weight: 600; }
 .mcc-wrap input.mcc-missing { border-color: #b32d2e; box-shadow: 0 0 0 1px #b32d2e; background: #fcf0f1; }
+/* Mailchimp or Laposta */
+.mcc-provider-option { display: block; margin: 0 0 6px; }
+.mcc-box.mcc-missing { border-color: #b32d2e; box-shadow: 0 0 0 1px #b32d2e; }

@@ -33,7 +33,7 @@ class MCC_Abilities {
 		}
 		wp_register_ability_category( self::CATEGORY, array(
 			'label'       => __( 'Newsletter', 'mc-composer' ),
-			'description' => __( 'Write, preview and test the club newsletter that is sent through Mailchimp.', 'mc-composer' ),
+			'description' => __( 'Write, preview and test the club newsletter that is sent through Mailchimp or Laposta.', 'mc-composer' ),
 		) );
 	}
 
@@ -98,7 +98,7 @@ class MCC_Abilities {
 
 		wp_register_ability( self::NS . 'get-overview', array(
 			'label'               => __( 'Newsletter overview', 'mc-composer' ),
-			'description'         => 'Start here. Shows whether Mailchimp is set up, the audience and its size, the sender, the available templates (id, name, which is the default), whether AI may send to the audience, and a short summary of the current draft.',
+			'description'         => 'Start here. Shows which services (Mailchimp, Laposta) are set up, the audience and its size, the sender, the available templates (id, name, which is the default), whether AI may send to the audience, and a short summary of the current draft.',
 			'category'            => self::CATEGORY,
 			'output_schema'       => self::obj(),
 			'execute_callback'    => array( __CLASS__, 'get_overview' ),
@@ -128,6 +128,7 @@ class MCC_Abilities {
 					'preheader'   => array( 'type' => 'string', 'description' => 'Preview text shown after the subject in the inbox.' ),
 					'template'    => array( 'type' => 'string', 'description' => 'Template id from get-overview.' ),
 					'test_emails' => array( 'type' => 'string', 'description' => 'Comma-separated addresses that get test emails.' ),
+					'provider'    => array( 'type' => 'string', 'enum' => array( 'mailchimp', 'laposta' ), 'description' => 'Which service sends the test and the newsletter. Required when both are set up; ask the user which one.' ),
 					'items'       => array( 'type' => 'array', 'items' => self::item_schema() ),
 					'items_mode'  => array( 'type' => 'string', 'enum' => array( 'replace', 'append' ), 'default' => 'replace' ),
 				),
@@ -180,7 +181,7 @@ class MCC_Abilities {
 
 		wp_register_ability( self::NS . 'preview', array(
 			'label'               => __( 'Preview newsletter', 'mc-composer' ),
-			'description'         => 'Builds the email HTML of the current draft in its template, without sending or uploading anything. Mailchimp tags like *|UNSUB|* and the feed blocks are only filled in by Mailchimp. Also lists empty title fields.',
+			'description'         => 'Builds the email HTML of the current draft in its template, without sending or uploading anything. Feed blocks show the current items; tags like *|UNSUB|* are only filled in when sending. Also lists empty title fields.',
 			'category'            => self::CATEGORY,
 			'output_schema'       => self::obj(),
 			'execute_callback'    => array( __CLASS__, 'preview' ),
@@ -190,7 +191,7 @@ class MCC_Abilities {
 
 		wp_register_ability( self::NS . 'send-test', array(
 			'label'               => __( 'Send test email', 'mc-composer' ),
-			'description'         => 'Sends the current draft as a test email through Mailchimp, to the given addresses or else to the draft\'s test addresses. The subject and every item heading must be filled in. Photos and files are copied to Mailchimp. Only the test addresses receive it, not the audience.',
+			'description'         => 'Sends the current draft as a test email through the draft\'s provider (Mailchimp or Laposta), to the given addresses or else to the draft\'s test addresses. The subject and every item heading must be filled in, and the provider chosen when both are set up. With Mailchimp, photos and files are copied there. Only the test addresses receive it, not the audience.',
 			'category'            => self::CATEGORY,
 			'input_schema'        => array(
 				'type'       => 'object',
@@ -207,7 +208,7 @@ class MCC_Abilities {
 
 		wp_register_ability( self::NS . 'send-to-audience', array(
 			'label'               => __( 'Send newsletter to audience', 'mc-composer' ),
-			'description'         => 'Sends the current draft to EVERYONE in the Mailchimp audience. Cannot be undone. Only works when "Allow AI assistants to send" is switched on in Newsletter → Settings. Only call this when the user explicitly asked to send now, and pass the exact subject as confirm_subject.',
+			'description'         => 'Sends the current draft to EVERYONE in the Mailchimp audience or Laposta list, depending on the draft\'s provider. Cannot be undone. Only works when "Allow AI assistants to send" is switched on in Newsletter → Settings. Only call this when the user explicitly asked to send now, and pass the exact subject as confirm_subject.',
 			'category'            => self::CATEGORY,
 			'input_schema'        => array(
 				'type'       => 'object',
@@ -357,6 +358,7 @@ class MCC_Abilities {
 			'template'               => $draft['template'],
 			'template_name'          => $templates[ $draft['template'] ]['name'] ?? '',
 			'test_emails'            => $draft['test_emails'],
+			'provider'               => MCC_Service::provider( $draft ),
 			'items'                  => $items,
 			'missing_subject'        => '' === trim( $draft['subject'] ),
 			'items_without_heading'  => MCC_Service::items_without_heading( $draft ),
@@ -373,8 +375,13 @@ class MCC_Abilities {
 		$uid   = get_current_user_id();
 		$draft = MCC_Service::get_draft( $uid );
 		$aud   = MCC_Service::audience();
+		$ready = MCC_Service::laposta_ready();
+		$list  = $ready ? MCC_Service::recipients( 'laposta' ) : null;
 		return array(
 			'mailchimp_ready'   => (bool) MCC_Service::is_ready(),
+			'laposta_ready'     => (bool) $ready,
+			'laposta_list'      => $list ? $list['name'] : '',
+			'laposta_list_size' => $list ? $list['count'] : null,
 			'audience'          => $aud ? $aud['name'] : '',
 			'audience_size'     => $aud ? $aud['count'] : null,
 			'from_name'         => (string) get_option( 'mcc_from_name', get_bloginfo( 'name' ) ),
@@ -384,6 +391,7 @@ class MCC_Abilities {
 			'draft'             => array(
 				'subject'    => $draft['subject'],
 				'template'   => $draft['template'],
+				'provider'   => MCC_Service::provider( $draft ),
 				'item_count' => count( $draft['items'] ),
 				'headings'   => array_map( function ( $it ) { return $it['heading']; }, array_values( $draft['items'] ) ),
 			),
@@ -491,6 +499,12 @@ class MCC_Abilities {
 				return new WP_Error( 'mcc_template', sprintf( 'Unknown template "%s". Use one of the ids from get-overview.', $tid ) );
 			}
 			$draft['template'] = $tid;
+		}
+		if ( isset( $in['provider'] ) ) {
+			if ( ! isset( MCC_Service::PROVIDERS[ $in['provider'] ] ) ) {
+				return new WP_Error( 'mcc_provider', 'provider must be mailchimp or laposta.' );
+			}
+			$draft['provider'] = $in['provider'];
 		}
 		if ( isset( $in['items'] ) ) {
 			$items = MCC_Service::sanitize_items( $in['items'], false );
@@ -643,8 +657,10 @@ class MCC_Abilities {
 			return $res;
 		}
 		return array(
-			'sent_to' => $res['emails'],
-			'message' => 'Test sent. It can take a minute to arrive.',
+			'sent_to'  => $res['emails'],
+			'provider' => $res['provider'],
+			'warnings' => $res['warnings'],
+			'message'  => 'Test sent. It can take a minute to arrive.',
 		);
 	}
 
@@ -665,6 +681,7 @@ class MCC_Abilities {
 		return array(
 			'sent'        => true,
 			'subject'     => $res['subject'],
+			'provider'    => $res['provider'],
 			'archive_url' => $res['archive_url'],
 		);
 	}
@@ -675,6 +692,7 @@ class MCC_Abilities {
 			$out[] = array(
 				'subject'     => $h['subject'] ?? '',
 				'sent_at'     => isset( $h['time'] ) ? wp_date( 'Y-m-d H:i', $h['time'] ) : '',
+				'provider'    => $h['provider'] ?? 'mailchimp',
 				'archive_url' => $h['archive_url'] ?? '',
 			);
 		}

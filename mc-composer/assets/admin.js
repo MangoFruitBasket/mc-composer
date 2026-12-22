@@ -163,15 +163,36 @@ jQuery(function ($) {
 	$form.on('input', '.mcc-missing', function () {
 		if ($(this).val().trim()) { $(this).removeClass('mcc-missing'); }
 	});
+	// Mailchimp or Laposta: the choice is only on the page when Laposta is switched on.
+	var $provider = $('#mcc-provider');
+	function providerMissing() {
+		if (!$provider.length || $provider.find('input:checked').length) { return false; }
+		$provider.addClass('mcc-missing');
+		$('#mcc-titles-notice').remove();
+		$('<div id="mcc-titles-notice" class="notice notice-error"><p></p></div>')
+			.find('p').text(MCC.needProvider).end()
+			.insertBefore($form);
+		$('html, body').animate({ scrollTop: $provider.offset().top - 90 }, 200);
+		$provider.find('input:enabled').first().trigger('focus');
+		return true;
+	}
+	$provider.on('change', 'input', function () {
+		$provider.removeClass('mcc-missing');
+		$('#mcc-titles-notice').remove();
+	});
 	$form.find('button[name="mcc_do"][value="test"]').on('click', function (e) {
-		if (titlesMissing()) { e.preventDefault(); }
+		if (titlesMissing() || providerMissing()) { e.preventDefault(); }
 	});
 
 	// Send: ask in a pop-up first.
 	var $modal = $('#mcc-modal');
 	$form.find('button[name="mcc_do"][value="send"]').on('click', function (e) {
 		e.preventDefault();
-		if (titlesMissing()) { return; }
+		if (titlesMissing() || providerMissing()) { return; }
+		var provider = $provider.find('input:checked').val();
+		if (provider) {
+			$modal.find('tr[data-provider]').each(function () { $(this).prop('hidden', $(this).data('provider') !== provider); });
+		}
 		$('#mcc-modal-subject').text($('#mcc_subject').val().trim() || '—');
 		$('#mcc-modal-template').text($('#mcc_template option:selected').text());
 		$modal.prop('hidden', false);
