@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+- Laposta: the unsubscribe, preferences and web version links work in the template's own text, so Laposta no longer adds a second unsubscribe line below the email.
+- Laposta: links to YouTube videos no longer show up as attachments below the email in Gmail.
+
 ## 0.10.0
 - Laposta can be used next to Mailchimp. Switch it on under Newsletter → Settings, then choose one of the two for each newsletter.
 - Laposta emails get their feed items from the plugin, and Mailchimp's tags are translated to Laposta's.

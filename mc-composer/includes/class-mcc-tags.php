@@ -15,12 +15,14 @@ class MCC_Tags {
 	const FEED_ITEMS = '/\*\|FEEDITEMS(?::\[(.*?)\])?\|\*(.*?)\*\|END:FEEDITEMS\|\*/s';
 	const ANY_TAG    = '/\*\|(?:END:|IF:|ELSE:|ELSEIF:|IFNOT:)?[A-Z][A-Z0-9_]*(?::[^|]*)?\|\*/';
 
-	/** Link tags: Mailchimp's href => Laposta's element. */
+	/** Link tags: Mailchimp's href => Laposta's href. */
 	const LINKS = array(
-		'UNSUB'          => 'lp-unsubscribe',
-		'UPDATE_PROFILE' => 'lp-editprofile',
-		'ARCHIVE'        => 'lp-webversion',
+		'UPDATE_PROFILE' => '/tag/edit',
+		'ARCHIVE'        => '/tag/web',
 	);
+
+	/** A link to a YouTube video, in the forms youtube.com/watch, /shorts, /live and youtu.be. */
+	const VIDEO_HREF = '#(<a\b[^>]*?\shref=)("|\')\s*(https?://(?:(?:www\.|m\.)?youtube\.com/(?:watch\?|shorts/|live/)|youtu\.be/)[^"\']+)\2#i';
 
 	/* ---------- feeds ---------- */
 
@@ -122,13 +124,18 @@ class MCC_Tags {
 
 	/** @return string|WP_Error */
 	public static function for_laposta( $html, $subject ) {
-		foreach ( self::LINKS as $tag => $element ) {
-			$html = preg_replace_callback( '#<a\b([^>]*?)\shref=("|\')\s*\*\|' . $tag . '\|\*\s*\2([^>]*)>(.*?)</a>#is', function ( $m ) use ( $element ) {
-				// Laposta makes the link itself, so the look moves to a span inside it.
-				$style = preg_match( '/\sstyle=("[^"]*"|\'[^\']*\')/i', $m[1] . $m[3], $s ) ? ' style=' . $s[1] : '';
-				return "<$element><span$style>{$m[4]}</span></$element>";
+		// Laposta only recognises the unsubscribe link in its own element, and otherwise adds a second one
+		// below the email. It makes the link itself, so the look goes on the element and on a span inside it.
+		$html = preg_replace_callback( self::link_pattern( 'UNSUB' ), function ( $m ) {
+			$style = preg_match( '/\sstyle=("[^"]*"|\'[^\']*\')/i', $m[1] . $m[4], $s ) ? ' style=' . $s[1] : '';
+			return "<unsubscribe$style><span$style>{$m[5]}</span></unsubscribe>";
+		}, $html );
+		foreach ( self::LINKS as $tag => $href ) {
+			$html = preg_replace_callback( self::link_pattern( $tag ), function ( $m ) use ( $href ) {
+				return "<a{$m[1]} href={$m[2]}$href{$m[2]}{$m[4]}>{$m[5]}</a>";
 			}, $html );
 		}
+		$html = self::video_links( $html );
 
 		$name    = (string) get_option( 'mcc_laposta_from_name', get_bloginfo( 'name' ) );
 		$address = trim( (string) get_option( 'mcc_laposta_address', '' ) );
@@ -154,6 +161,59 @@ class MCC_Tags {
 			return new WP_Error( 'mcc_laposta_tags', sprintf( __( 'These Mailchimp tags do not work with Laposta: %s. Remove them, or send this one with Mailchimp.', 'mc-composer' ), implode( ', ', $left ) ) );
 		}
 		return $html;
+	}
+
+	/** Matches a link to one of Mailchimp's link tags: 1 and 4 other attributes, 2 quote, 5 link text. */
+	private static function link_pattern( $tag ) {
+		return '#<a\b([^>]*?)\shref=("|\')\s*(\*\|' . $tag . '\|\*)\s*\2([^>]*)>(.*?)</a>#is';
+	}
+
+	/* ---------- YouTube links ---------- */
+
+	/**
+	 * Mail apps such as Gmail show every direct YouTube link again as an attachment below the email.
+	 * Through this site they stay ordinary links. (With Mailchimp its own link tracking does this.)
+	 */
+	private static function video_links( $html ) {
+		return preg_replace_callback( self::VIDEO_HREF, function ( $m ) {
+			$url   = wp_parse_url( html_entity_decode( $m[3], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+			$query = array();
+			parse_str( $url['query'] ?? '', $query );
+			$id    = isset( $query['v'] ) ? $query['v'] : basename( $url['path'] ?? '' );
+			$args  = self::video_args( $id, $query );
+			if ( ! $args ) {
+				return $m[0];
+			}
+			$args = array( 'mcc_video' => $args['v'] ) + array_diff_key( $args, array( 'v' => 1 ) );
+			return $m[1] . $m[2] . esc_url( add_query_arg( $args, home_url( '/' ) ) ) . $m[2];
+		}, $html );
+	}
+
+	/** Only a valid video id, playlist and start time. Empty when the id is not valid. */
+	private static function video_args( $id, array $query ) {
+		if ( ! is_string( $id ) || ! preg_match( '/^[\w-]{11}$/D', $id ) ) {
+			return array();
+		}
+		$args = array( 'v' => $id );
+		foreach ( array( 'list', 't' ) as $key ) {
+			if ( isset( $query[ $key ] ) && is_string( $query[ $key ] ) && preg_match( '/^[\w-]{1,64}$/D', $query[ $key ] ) ) {
+				$args[ $key ] = $query[ $key ];
+			}
+		}
+		return $args;
+	}
+
+	/** Sends a visitor of such a link on to the video. It can only lead to youtube.com. */
+	public static function redirect_video() {
+		if ( ! isset( $_GET['mcc_video'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			return;
+		}
+		$query = wp_unslash( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification
+		$args  = self::video_args( $query['mcc_video'], $query );
+		if ( $args ) {
+			wp_redirect( add_query_arg( $args, 'https://www.youtube.com/watch' ), 302, 'MC Composer' ); // phpcs:ignore WordPress.Security.SafeRedirect
+			exit;
+		}
 	}
 
 	/** @return string[] The Mailchimp tags still in the HTML. */
