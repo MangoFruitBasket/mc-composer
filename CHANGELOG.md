@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2
+- Laposta: images over 1 MB are shrunk before sending, as with Mailchimp. GIFs are left alone, so they keep moving.
+- Sending from a connected AI assistant no longer fails when an image has to be shrunk.
+
 ## 0.10.1
 - Laposta: the unsubscribe, preferences and web version links work in the template's own text, so Laposta no longer adds a second unsubscribe line below the email.
 - Laposta: links to YouTube videos no longer show up as attachments below the email in Gmail.
