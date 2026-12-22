@@ -1,0 +1,192 @@
+/* global jQuery, wp, MCC */
+jQuery(function ($) {
+	var $items = $('#mcc-items');
+	if (!$items.length) { return; }
+
+	var editorSettings = {
+		tinymce: {
+			wpautop: true,
+			menubar: false,
+			height: 170,
+			toolbar1: 'bold,italic,bullist,numlist,link,unlink,undo,redo'
+		},
+		quicktags: { buttons: 'strong,em,link,ul,ol,li' },
+		mediaButtons: false
+	};
+
+	function uid() { return 'n' + Date.now().toString(36) + Math.floor(Math.random() * 1000); }
+	function textId($item) { return 'mcc_text_' + $item.data('key'); }
+
+	function initEditor($item) {
+		if (wp.editor && wp.editor.initialize) { wp.editor.initialize(textId($item), editorSettings); }
+	}
+	function removeEditor($item) {
+		var id = textId($item);
+		if (window.tinymce && window.tinymce.get(id)) { window.tinymce.get(id).save(); }
+		if (wp.editor && wp.editor.remove) { wp.editor.remove(id); }
+	}
+	function renumber() {
+		$items.children('.mcc-item').each(function (i) { $(this).find('.mcc-item-num').text((i + 1) + '.'); });
+	}
+	function addItem() {
+		var key = uid();
+		var $item = $($('#tmpl-mcc-item').html().replace(/__ID__/g, key));
+		$items.append($item);
+		initEditor($item);
+		renumber();
+		$('html, body').animate({ scrollTop: $item.offset().top - 60 }, 200);
+		$item.find('.mcc-heading').trigger('focus');
+	}
+
+	$items.children('.mcc-item').each(function () { initEditor($(this)); });
+	renumber();
+
+	$('.mcc-add-item').on('click', addItem);
+
+	// Remove / move / fold an item.
+	$items.on('click', '.mcc-remove-item', function () {
+		if (!window.confirm(MCC.confirmItem)) { return; }
+		var $item = $(this).closest('.mcc-item');
+		removeEditor($item);
+		$item.remove();
+		if (!$items.children('.mcc-item').length) { addItem(); }
+		renumber();
+	});
+	$items.on('click', '.mcc-up, .mcc-down', function () {
+		var $item = $(this).closest('.mcc-item');
+		var up = $(this).hasClass('mcc-up');
+		var $other = up ? $item.prev('.mcc-item') : $item.next('.mcc-item');
+		if (!$other.length) { return; }
+		removeEditor($item); // an editor cannot be moved in the page, so rebuild it
+		if (up) { $item.insertBefore($other); } else { $item.insertAfter($other); }
+		initEditor($item);
+		renumber();
+	});
+	$items.on('click', '.mcc-toggle', function () {
+		$(this).closest('.mcc-item').toggleClass('mcc-folded');
+	});
+	$items.on('input', '.mcc-heading', function () {
+		var v = $(this).val().trim();
+		$(this).closest('.mcc-item').find('.mcc-item-title').text(v || MCC.untitled);
+	});
+
+	// Drag to reorder.
+	if ($.fn.sortable) {
+		$items.sortable({
+			handle: '.mcc-item-bar',
+			cancel: 'button, input',
+			axis: 'y',
+			placeholder: 'mcc-item-placeholder',
+			start: function (e, ui) { removeEditor(ui.item); ui.placeholder.height(ui.item.outerHeight()); },
+			stop: function (e, ui) { initEditor(ui.item); renumber(); }
+		});
+	}
+
+	// Photo.
+	$items.on('click', '.mcc-pick-image', function () {
+		var $item = $(this).closest('.mcc-item');
+		var frame = wp.media({ title: MCC.pickImage, button: { text: MCC.useThis }, library: { type: 'image' }, multiple: false });
+		frame.on('select', function () {
+			var a = frame.state().get('selection').first().toJSON();
+			var thumb = (a.sizes && (a.sizes.medium || a.sizes.large || a.sizes.full)) ? (a.sizes.medium || a.sizes.large || a.sizes.full).url : a.url;
+			$item.find('.mcc-image-id').val(a.id);
+			$item.find('.mcc-photo-preview').empty().append($('<img alt="">').attr('src', thumb));
+			$item.find('.mcc-remove-image').prop('hidden', false);
+		});
+		frame.open();
+	});
+	$items.on('click', '.mcc-remove-image', function () {
+		var $item = $(this).closest('.mcc-item');
+		$item.find('.mcc-image-id').val('0');
+		$item.find('.mcc-photo-preview').empty();
+		$(this).prop('hidden', true);
+	});
+
+	// Buttons.
+	$items.on('click', '.mcc-add-button', function () {
+		var $item = $(this).closest('.mcc-item');
+		var html = $('#tmpl-mcc-button').html().replace(/__ID__/g, $item.data('key')).replace(/__B__/g, uid());
+		var $row = $(html);
+		$item.find('.mcc-button-rows').append($row);
+		$row.find('.mcc-btn-label').trigger('focus');
+	});
+	$items.on('click', '.mcc-remove-button', function () {
+		$(this).closest('.mcc-button-row').remove();
+	});
+	$items.on('click', '.mcc-pick-file', function () {
+		var $row = $(this).closest('.mcc-button-row');
+		var frame = wp.media({ title: MCC.pickFile, button: { text: MCC.useThis }, multiple: false });
+		frame.on('select', function () {
+			var a = frame.state().get('selection').first().toJSON();
+			$row.find('.mcc-btn-url').val(a.url);
+			if (!$row.find('.mcc-btn-label').val().trim()) { $row.find('.mcc-btn-label').val(a.title || a.filename || ''); }
+		});
+		frame.open();
+	});
+
+	// Make sure all editors' text is copied into the form before any submit.
+	var $form = $('#mcc-form');
+	$form.on('submit', function () {
+		if (window.tinymce) { window.tinymce.triggerSave(); }
+		$('#mcc_confirm').val('0');
+	});
+
+	// Subject and every item heading are required before a test or a real send.
+	// A standalone template (its own fixed text) does not use the items, so only the subject counts.
+	function standalone() {
+		return $('#mcc_template option:selected').data('standalone') == 1; // eslint-disable-line eqeqeq
+	}
+	$('#mcc_template').on('change', function () {
+		$('.mcc-standalone-hint').prop('hidden', !standalone());
+	});
+	function titlesMissing() {
+		var $empty = $();
+		var $subject = $('#mcc_subject');
+		if (!$subject.val().trim()) { $empty = $empty.add($subject); }
+		if (!standalone()) {
+			$items.find('.mcc-heading').each(function () {
+				if (!$(this).val().trim()) { $empty = $empty.add(this); }
+			});
+		}
+		$form.find('.mcc-missing').removeClass('mcc-missing');
+		$('#mcc-titles-notice').remove();
+		if (!$empty.length) { return false; }
+		$empty.addClass('mcc-missing');
+		$empty.closest('.mcc-item').removeClass('mcc-folded');
+		$('<div id="mcc-titles-notice" class="notice notice-error"><p></p></div>')
+			.find('p').text(MCC.needTitles).end()
+			.insertBefore($form);
+		$('html, body').animate({ scrollTop: $empty.first().offset().top - 90 }, 200);
+		$empty.first().trigger('focus');
+		return true;
+	}
+	$form.on('input', '.mcc-missing', function () {
+		if ($(this).val().trim()) { $(this).removeClass('mcc-missing'); }
+	});
+	$form.find('button[name="mcc_do"][value="test"]').on('click', function (e) {
+		if (titlesMissing()) { e.preventDefault(); }
+	});
+
+	// Send: ask in a pop-up first.
+	var $modal = $('#mcc-modal');
+	$form.find('button[name="mcc_do"][value="send"]').on('click', function (e) {
+		e.preventDefault();
+		if (titlesMissing()) { return; }
+		$('#mcc-modal-subject').text($('#mcc_subject').val().trim() || '—');
+		$('#mcc-modal-template').text($('#mcc_template option:selected').text());
+		$modal.prop('hidden', false);
+		$modal.find('.mcc-modal-cancel').trigger('focus');
+	});
+	function closeModal() { $modal.prop('hidden', true); }
+	$modal.on('click', '.mcc-modal-cancel', closeModal);
+	$modal.on('click', function (e) { if (e.target === this) { closeModal(); } });
+	$(document).on('keydown', function (e) { if (e.key === 'Escape' && !$modal.prop('hidden')) { closeModal(); } });
+	$modal.on('click', '.mcc-modal-send', function () {
+		if (window.tinymce) { window.tinymce.triggerSave(); }
+		$('#mcc_confirm').val('1');
+		$form.find('input[name="mcc_do"][type="hidden"]').remove();
+		$form.append('<input type="hidden" name="mcc_do" value="send">');
+		$(this).prop('disabled', true);
+		$form[0].submit(); // native submit: skips the handler above, so the confirmation stays 1
+	});
+});
