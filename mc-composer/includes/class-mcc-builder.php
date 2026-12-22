@@ -445,7 +445,51 @@ class MCC_Builder {
 		return $res['full_size_url'];
 	}
 
-	private function shrink_image( $path ) {
+	/**
+	 * For Laposta, which takes images from this site: images over 1 MB are swapped for a smaller
+	 * copy in uploads/mc-composer/small/. GIFs stay as they are, because shrinking stops them from
+	 * moving. Links to an image (a button, for example) keep pointing to the original.
+	 */
+	public function shrink_images( $html ) {
+		$swap = function ( $m ) {
+			return $m[1] . $this->small_copy_url( $m[2] ) . $m[3];
+		};
+		foreach ( array(
+			'/(<[a-z][^>]*?\s(?:src|background)=")([^"]+)(")/i',
+			"/(<[a-z][^>]*?\s(?:src|background)=')([^']+)(')/i",
+			'/(\burl\(\s*(?:["\']|&quot;|&\#0?39;)?)([^"\'()\s]+?)((?:["\']|&quot;|&\#0?39;)?\s*\))/i',
+		) as $pattern ) {
+			$out  = preg_replace_callback( $pattern, $swap, $html );
+			$html = null === $out ? $html : $out;
+		}
+		return $html;
+	}
+
+	/** The (escaped) address of the smaller copy, or the address itself when there is nothing to shrink. */
+	private function small_copy_url( $url ) {
+		$path = $this->url_to_path( html_entity_decode( $url, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+		if ( ! $path || ! preg_match( '/\.(jpe?g|png)$/i', $path ) || filesize( $path ) <= self::MAX_IMAGE_BYTES ) {
+			return $url;
+		}
+		$name = 'small/' . substr( md5( $path . '|' . filemtime( $path ) . '|' . filesize( $path ) ), 0, 12 ) . '-' . sanitize_file_name( basename( $path ) );
+		$copy = mcc_asset_path( $name );
+		if ( ! file_exists( $copy ) ) {
+			// Laposta has no size limit, so when this fails the original is still better than no email.
+			$bytes = $this->shrink_image( $path, true );
+			if ( is_wp_error( $bytes ) || strlen( $bytes ) >= filesize( $path ) || ! wp_mkdir_p( dirname( $copy ) ) ) {
+				return $url;
+			}
+			if ( strlen( $bytes ) !== file_put_contents( $copy, $bytes ) ) {
+				@unlink( $copy );
+				return $url;
+			}
+		}
+		return esc_url( mcc_asset_url( $name ) );
+	}
+
+	/** @param bool $any_size true: when it stays over 1 MB, return the smallest version instead of an error. */
+	private function shrink_image( $path, $any_size = false ) {
+		require_once ABSPATH . 'wp-admin/includes/file.php'; // wp_tempnam(), not loaded outside wp-admin.
 		$attempts = array( array( self::MAX_IMAGE_WIDTH, 82 ), array( 1000, 70 ), array( 800, 60 ) );
 		foreach ( $attempts as list( $width, $quality ) ) {
 			$editor = wp_get_image_editor( $path );
@@ -467,6 +511,9 @@ class MCC_Builder {
 			if ( strlen( $bytes ) <= self::MAX_IMAGE_BYTES ) {
 				return $bytes;
 			}
+		}
+		if ( $any_size ) {
+			return $bytes;
 		}
 		/* translators: %s: file name */
 		return new WP_Error( 'mcc_too_big', sprintf( __( '%s could not be shrunk below 1 MB. Try a smaller image.', 'mc-composer' ), basename( $path ) ) );

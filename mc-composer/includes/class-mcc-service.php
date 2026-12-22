@@ -216,7 +216,7 @@ class MCC_Service {
 		return is_wp_error( $html ) ? $html : MCC_Tags::fill_feeds( $html, false );
 	}
 
-	/** The email as Laposta gets it: images on this site, feeds filled in, Laposta's own tags. @return string|WP_Error */
+	/** The email as Laposta gets it: images on this site (large ones shrunk), feeds filled in, Laposta's own tags. @return string|WP_Error */
 	private static function laposta_html( array $draft ) {
 		$html = self::local_html( $draft );
 		if ( ! is_wp_error( $html ) ) {
@@ -227,7 +227,7 @@ class MCC_Service {
 					return $m[0] . $hidden;
 				}, $html, 1 );
 			}
-			$html = MCC_Tags::fill_feeds( $html );
+			$html = MCC_Tags::fill_feeds( ( new MCC_Builder( null, false ) )->shrink_images( $html ) );
 		}
 		return is_wp_error( $html ) ? $html : MCC_Tags::for_laposta( $html, $draft['subject'] );
 	}
