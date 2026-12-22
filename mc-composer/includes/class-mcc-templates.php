@@ -165,7 +165,7 @@ class MCC_Templates_Page {
 							<?php esc_html_e( 'Placeholders filled in by the plugin:', 'mc-composer' ); ?>
 							<code>{{subject}}</code> <code>{{preheader}}</code> <code>{{content}}</code> <code>{{media:ID}}</code>.
 							<?php esc_html_e( '{{media:ID}} is the URL of media library file ID (copied to Mailchimp when sending). Leave out {{content}} for a complete email with fixed text.', 'mc-composer' ); ?>
-							<?php esc_html_e( 'Mailchimp tags such as *|UNSUB|*, *|ARCHIVE|* and feed blocks work as usual. On the free plan, keep *|REWARDS|* in the footer.', 'mc-composer' ); ?>
+							<?php esc_html_e( 'Mailchimp tags such as *|UNSUB|*, *|ARCHIVE|* and feed blocks work as usual, and are translated when you send with Laposta. On the free Mailchimp plan, keep *|REWARDS|* in the footer.', 'mc-composer' ); ?>
 						</p>
 					</td>
 				</tr>
