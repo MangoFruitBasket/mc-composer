@@ -136,6 +136,7 @@ class MCC_Tags {
 			}, $html );
 		}
 		$html = self::video_links( $html );
+		$html = self::place_badge( $html );
 
 		$name    = (string) get_option( 'mcc_laposta_from_name', get_bloginfo( 'name' ) );
 		$address = trim( (string) get_option( 'mcc_laposta_address', '' ) );
@@ -149,7 +150,7 @@ class MCC_Tags {
 			'*|LIST:COMPANY|*'     => esc_html( $name ),
 			'*|LIST:ADDRESS|*'     => esc_html( $address ),
 			'*|LIST:ADDRESSLINE|*' => esc_html( $address ),
-			'*|REWARDS|*'          => '', // Mailchimp's badge. Laposta adds its own footer on the free plan.
+			'*|REWARDS|*'          => '', // Mailchimp's badge. For Laposta's own, see place_badge().
 		) );
 		$html = preg_replace_callback( '/\*\|DATE:([^|]*)\|\*/', function ( $m ) {
 			return esc_html( wp_date( $m[1] ) );
@@ -161,6 +162,22 @@ class MCC_Tags {
 			return new WP_Error( 'mcc_laposta_tags', sprintf( __( 'These Mailchimp tags do not work with Laposta: %s. Remove them, or send this one with Mailchimp.', 'mc-composer' ), implode( ', ', $left ) ) );
 		}
 		return $html;
+	}
+
+	/**
+	 * On the free plan Laposta puts its badge right before </body>, below the email and as wide as the window.
+	 * With </body> moved to where the template has Mailchimp's badge, it lands inside the footer instead.
+	 * Mail apps and browsers ignore an end tag in that place. Laposta adds a badge at every </body>, so only one may be left.
+	 * The badge has to stay at the bottom, so nothing changes when the unsubscribe link comes after that place.
+	 */
+	private static function place_badge( $html ) {
+		$at = strrpos( $html, '*|REWARDS|*' );
+		if ( false === $at || false !== strpos( $html, '<unsubscribe', $at ) || ! preg_match( '#</body\s*>#i', $html, $m, 0, $at ) ) {
+			return $html;
+		}
+		$before = substr( $html, 0, $at );
+		$after  = preg_replace( '#</body\s*>#i', '', substr( $html, $at + strlen( '*|REWARDS|*' ) ) );
+		return $before . '</body>' . $after;
 	}
 
 	/** Matches a link to one of Mailchimp's link tags: 1 and 4 other attributes, 2 quote, 5 link text. */

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.10.3
+- Laposta: on the free plan, the "Verzonden met Laposta" badge now sits inside the email's footer, where the template has `*|REWARDS|*`, instead of in a bar across the whole window.
+
 ## 0.10.2
 - Laposta: images over 1 MB are shrunk before sending, as with Mailchimp. GIFs are left alone, so they keep moving.
 - Sending from a connected AI assistant no longer fails when an image has to be shrunk.
