@@ -128,7 +128,36 @@ jQuery(function ($) {
 	var $form = $('#mcc-form');
 	$form.on('submit', function () {
 		if (window.tinymce) { window.tinymce.triggerSave(); }
-		$('#mcc_confirm').val('0');
+		$('#mcc_confirm').val('');
+	});
+
+	// Changes since the page was loaded, so that picking another draft does not lose them unnoticed.
+	var changed = false;
+	$form.on('input change', function () { changed = true; });
+	$form.on('click', '.mcc-add-item, .mcc-remove-item, .mcc-up, .mcc-down, .mcc-pick-image, .mcc-remove-image, .mcc-remove-button, .mcc-pick-file', function () { changed = true; });
+	$items.on('sortupdate', function () { changed = true; });
+	function hasChanges() {
+		return changed || !!(window.tinymce && $items.find('.mcc-text').filter(function () {
+			var ed = window.tinymce.get(this.id);
+			return ed && ed.isDirty();
+		}).length);
+	}
+
+	// Drafts: picking one opens it.
+	var $open = $('#mcc_open');
+	var opened = $open.val();
+	$open.on('change', function () {
+		if (hasChanges() && !window.confirm(MCC.unsaved)) {
+			$open.val(opened);
+			return;
+		}
+		$('#mcc-drafts-form')[0].submit();
+	});
+	$('.mcc-cancel-plan').on('submit', function (e) {
+		if (!window.confirm(MCC.confirmPlan) || (hasChanges() && !window.confirm(MCC.unsaved))) { e.preventDefault(); }
+	});
+	$('#mcc-delete-draft').on('click', function (e) {
+		if (!window.confirm(MCC.confirmDraft)) { e.preventDefault(); }
 	});
 
 	// Subject and every item heading are required before a test or a real send.
@@ -165,14 +194,15 @@ jQuery(function ($) {
 	});
 	// Mailchimp or Laposta: the choice is only on the page when Laposta is switched on.
 	var $provider = $('#mcc-provider');
+	function showNotice(text, $at) {
+		$('#mcc-titles-notice').remove();
+		$('<div id="mcc-titles-notice" class="notice notice-error"><p></p></div>').find('p').text(text).end().insertBefore($form);
+		$('html, body').animate({ scrollTop: $at.offset().top - 90 }, 200);
+	}
 	function providerMissing() {
 		if (!$provider.length || $provider.find('input:checked').length) { return false; }
 		$provider.addClass('mcc-missing');
-		$('#mcc-titles-notice').remove();
-		$('<div id="mcc-titles-notice" class="notice notice-error"><p></p></div>')
-			.find('p').text(MCC.needProvider).end()
-			.insertBefore($form);
-		$('html, body').animate({ scrollTop: $provider.offset().top - 90 }, 200);
+		showNotice(MCC.needProvider, $provider);
 		$provider.find('input:enabled').first().trigger('focus');
 		return true;
 	}
@@ -184,11 +214,56 @@ jQuery(function ($) {
 		if (titlesMissing() || providerMissing()) { e.preventDefault(); }
 	});
 
+	// Planner: only for Laposta. With Mailchimp it stays visible while a date is filled in, so it can be cleared.
+	var $planner = $('#mcc-planner');
+	var $date = $('#mcc_send_date');
+	var $time = $('#mcc_send_time');
+	function halfTyped() { return $planner.find('input').filter(function () { return this.validity.badInput; }).length > 0; }
+	function hasPlan() { return $planner.length > 0 && (!!$date.val() || !!$time.val() || halfTyped()); }
+	function withMailchimp() { return $provider.find('input:checked').val() === 'mailchimp'; }
+	function showPlanner() {
+		$planner.prop('hidden', withMailchimp() && !hasPlan());
+		$('#mcc-send-button').text(hasPlan() ? MCC.planButton : MCC.sendButton);
+	}
+	$planner.on('input change', 'input', showPlanner);
+	$provider.on('change', 'input', showPlanner);
+	$('#mcc-plan-clear').on('click', function () {
+		$date.val('');
+		$time.val('').trigger('change');
+	});
+	showPlanner();
+	function planWrong() {
+		if (!hasPlan()) { return false; }
+		if (withMailchimp()) {
+			showNotice(MCC.planLaposta, $planner);
+			return true;
+		}
+		if (!$date.val() || !$time.val()) {
+			showNotice(MCC.needPlan, $planner);
+			return true;
+		}
+		return false;
+	}
+	// The site's own clock time, so no time zone conversion here.
+	function planText() {
+		var d = $date.val().split('-');
+		var t = $time.val().split(':');
+		return new Date(Date.UTC(+d[0], d[1] - 1, +d[2], +t[0], +t[1])).toLocaleString(MCC.locale, {
+			timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
+		});
+	}
+
 	// Send: ask in a pop-up first.
 	var $modal = $('#mcc-modal');
 	$form.find('button[name="mcc_do"][value="send"]').on('click', function (e) {
 		e.preventDefault();
-		if (titlesMissing() || providerMissing()) { return; }
+		if (titlesMissing() || providerMissing() || planWrong()) { return; }
+		var plan = hasPlan();
+		$('#mcc-modal-question').text(plan ? MCC.planTitle : MCC.sendTitle);
+		$('#mcc-modal-when').text(plan ? planText() : MCC.rightAway);
+		$('#mcc-modal-zone, #mcc-modal-plan-text').prop('hidden', !plan);
+		$('#mcc-modal-send-text').prop('hidden', plan);
+		$modal.find('.mcc-modal-send').text(plan ? MCC.planYes : MCC.sendYes);
 		var provider = $provider.find('input:checked').val();
 		if (provider) {
 			$modal.find('tr[data-provider]').each(function () { $(this).prop('hidden', $(this).data('provider') !== provider); });
@@ -204,10 +279,10 @@ jQuery(function ($) {
 	$(document).on('keydown', function (e) { if (e.key === 'Escape' && !$modal.prop('hidden')) { closeModal(); } });
 	$modal.on('click', '.mcc-modal-send', function () {
 		if (window.tinymce) { window.tinymce.triggerSave(); }
-		$('#mcc_confirm').val('1');
+		$('#mcc_confirm').val(hasPlan() ? 'plan' : 'now');
 		$form.find('input[name="mcc_do"][type="hidden"]').remove();
 		$form.append('<input type="hidden" name="mcc_do" value="send">');
 		$(this).prop('disabled', true);
-		$form[0].submit(); // native submit: skips the handler above, so the confirmation stays 1
+		$form[0].submit(); // native submit: skips the handler above, so the confirmation stays
 	});
 });

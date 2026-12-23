@@ -125,12 +125,42 @@ class MCC_Laposta {
 		return $this->request( 'POST', '/campaign/' . rawurlencode( $id ) . '/action/testmail', array( 'email' => $email ) );
 	}
 
-	/** Laposta does not refuse a second call: it sends again. Only call this through MCC_Service. */
-	public function send( $id ) {
-		return $this->request( 'POST', '/campaign/' . rawurlencode( $id ) . '/action/send' );
+	/**
+	 * Laposta does not refuse a second call: it sends again. Only call this through MCC_Service.
+	 *
+	 * @param int $at Timestamp to send at; 0 = right away.
+	 */
+	public function send( $id, $at = 0 ) {
+		$path = '/campaign/' . rawurlencode( $id ) . '/action/';
+		// With the UTC offset, so the time zone set in Laposta does not matter.
+		return $at
+			? $this->request( 'POST', $path . 'schedule', array( 'delivery_requested' => wp_date( 'Y-m-d\TH:i:sP', $at ) ) )
+			: $this->request( 'POST', $path . 'send' );
 	}
 
-	/** Whether a send was ever requested for this campaign (by hand in Laposta or from here). */
+	/** Deleting a planned campaign is Laposta's way to cancel it. */
+	public function delete_campaign( $id ) {
+		return $this->request( 'DELETE', '/campaign/' . rawurlencode( $id ) );
+	}
+
+	/** Whether the campaign was deleted in Laposta. @param array|WP_Error $campaign Answer of get_campaign(). */
+	public static function is_gone( $campaign ) {
+		return is_wp_error( $campaign )
+			? 203 === ( $campaign->get_error_data()['code'] ?? 0 )
+			: 'deleted' === ( $campaign['state'] ?? '' );
+	}
+
+	/** Whether the emails are going out or went out. */
+	public static function has_started( array $campaign ) {
+		return ! empty( $campaign['delivery_started'] ) || ! empty( $campaign['delivery_ended'] );
+	}
+
+	/** When the campaign goes out, if Laposta says so. @return int Timestamp, or 0. */
+	public static function send_time( array $campaign ) {
+		return empty( $campaign['delivery_requested_iso'] ) ? 0 : (int) strtotime( $campaign['delivery_requested_iso'] );
+	}
+
+	/** Whether a send was ever requested or planned for this campaign (by hand in Laposta or from here). */
 	public static function is_sent( array $campaign ) {
 		return ! empty( $campaign['delivery_requested'] ) || ! empty( $campaign['delivery_started'] ) || ! empty( $campaign['delivery_ended'] );
 	}

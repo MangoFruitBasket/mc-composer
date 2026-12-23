@@ -48,3 +48,15 @@
 /* Mailchimp or Laposta */
 .mcc-provider-option { display: block; margin: 0 0 6px; }
 .mcc-box.mcc-missing { border-color: #b32d2e; box-shadow: 0 0 0 1px #b32d2e; }
+
+/* Drafts */
+.mcc-drafts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.mcc-drafts form { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mcc-drafts label { font-weight: 600; }
+.mcc-drafts select { width: 420px; max-width: 100%; min-width: 0; }
+/* Planner */
+#mcc-planner { margin-bottom: 12px; }
+#mcc-planner .mcc-label { margin: 0 0 4px; }
+.mcc-planner-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; }
+.mcc-planner-fields input { min-width: 0; }
+#mcc-planner .mcc-hint { margin: 0; }

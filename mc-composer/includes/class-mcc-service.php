@@ -13,13 +13,20 @@ class MCC_Service {
 	const PROVIDERS = array( 'mailchimp' => 'Mailchimp', 'laposta' => 'Laposta' );
 
 	/* =========================================================
-	 * Drafts (one per WordPress user, in user meta)
+	 * Drafts (per WordPress user, each in its own user meta row)
 	 * ======================================================= */
 
-	public static function get_draft( $uid ) {
+	const DRAFT_PREFIX = 'mcc_draft_';
+	const OPEN_DRAFT   = 'mcc_open_draft'; // Id of the draft this user worked on last.
+
+	private static function new_draft_id() {
+		return strtolower( wp_generate_password( 16, false, false ) );
+	}
+
+	/** Fills in what is missing in a stored draft; an empty array gives a new newsletter. */
+	private static function complete_draft( $uid, array $d ) {
 		$user = get_userdata( $uid );
-		$d    = get_user_meta( $uid, 'mcc_draft', true );
-		$d    = wp_parse_args( is_array( $d ) ? $d : array(), array(
+		$d    = wp_parse_args( $d, array(
 			'subject'     => '',
 			'preheader'   => '',
 			'items'       => array(),
@@ -29,15 +36,13 @@ class MCC_Service {
 			'laposta_id'  => '', // Laposta campaign of the last test.
 			'provider'    => '', // Which service sends it; '' = not chosen yet.
 			'draft_id'    => '', // Recognises this newsletter, so it cannot be sent twice.
+			'updated'     => 0,  // When it was last saved.
+			'send_date'   => '', // Planned moment in the site's time zone (Y-m-d and H:i); both empty = send right away.
+			'send_time'   => '',
 		) );
 		if ( '' === $d['draft_id'] ) {
-			$d['draft_id'] = strtolower( wp_generate_password( 16, false, false ) );
+			$d['draft_id'] = self::new_draft_id();
 		}
-		// Drafts from version 0.2 had one free-text message: turn it into one item.
-		if ( ! $d['items'] && ! empty( $d['content'] ) ) {
-			$d['items'] = array( array( 'heading' => '', 'text' => $d['content'], 'image' => 0, 'buttons' => array() ) );
-		}
-		unset( $d['content'] );
 		$all = mcc_get_templates();
 		if ( ! isset( $all[ $d['template'] ] ) ) {
 			$d['template'] = mcc_default_template_id();
@@ -45,12 +50,110 @@ class MCC_Service {
 		return $d;
 	}
 
-	public static function save_draft( $uid, array $draft ) {
-		update_user_meta( $uid, 'mcc_draft', $draft );
+	/** Up to version 0.10 every user had one draft, in mcc_draft: move it into the list and keep it open. */
+	private static function migrate_draft( $uid ) {
+		$d = get_user_meta( $uid, 'mcc_draft', true );
+		if ( ! is_array( $d ) || ! $d ) {
+			return;
+		}
+		// Drafts from version 0.2 had one free-text message: turn it into one item.
+		if ( empty( $d['items'] ) && ! empty( $d['content'] ) ) {
+			$d['items'] = array( array( 'heading' => '', 'text' => $d['content'], 'image' => 0, 'buttons' => array() ) );
+		}
+		unset( $d['content'] );
+		$d = self::complete_draft( $uid, $d );
+		if ( self::is_sent( $d['draft_id'] ) ) {
+			$d = self::as_new( $d ); // Written further after sending, so it is a different newsletter.
+		}
+		self::store_draft( $uid, $d ); // Also without a subject: nothing may get lost in the update.
+		self::open_draft( $uid, $d['draft_id'] );
+		delete_user_meta( $uid, 'mcc_draft' );
 	}
 
-	public static function clear_draft( $uid ) {
-		delete_user_meta( $uid, 'mcc_draft' );
+	/** Whether this newsletter already went out. */
+	public static function is_sent( $draft_id ) {
+		$mark = MCC_Send_Guard::get( $draft_id );
+		return $mark && 'sent' === $mark['state'];
+	}
+
+	/** The same text and settings as a separate, unsent newsletter. */
+	public static function as_new( array $draft ) {
+		return array( 'draft_id' => self::new_draft_id(), 'campaign_id' => '', 'laposta_id' => '' ) + $draft;
+	}
+
+	/** All saved drafts of a user, last saved first. @return array draft_id => draft */
+	public static function drafts( $uid ) {
+		self::migrate_draft( $uid );
+		$drafts = array();
+		foreach ( (array) get_user_meta( $uid ) as $key => $values ) {
+			$d = 0 === strpos( $key, self::DRAFT_PREFIX ) ? maybe_unserialize( $values[0] ) : null;
+			if ( ! is_array( $d ) || empty( $d['draft_id'] ) ) {
+				continue;
+			}
+			// A second tab can write a draft back just after it was sent.
+			if ( self::is_sent( $d['draft_id'] ) ) {
+				self::delete_draft( $uid, $d['draft_id'] );
+				continue;
+			}
+			$drafts[ $d['draft_id'] ] = self::complete_draft( $uid, $d );
+		}
+		uasort( $drafts, function ( $a, $b ) {
+			return $b['updated'] <=> $a['updated'];
+		} );
+		return $drafts;
+	}
+
+	/** A new, empty newsletter. It is not in the list until it is saved. */
+	public static function new_draft( $uid ) {
+		return self::complete_draft( $uid, array() );
+	}
+
+	/**
+	 * @param string $id Draft id; '' = the draft this user worked on last, or else a new one.
+	 * @return array|null Null when there is no draft with this id.
+	 */
+	public static function get_draft( $uid, $id = '' ) {
+		$drafts = self::drafts( $uid );
+		if ( '' !== $id ) {
+			return $drafts[ $id ] ?? null;
+		}
+		return $drafts[ (string) get_user_meta( $uid, self::OPEN_DRAFT, true ) ] ?? self::new_draft( $uid );
+	}
+
+	/** Marks a draft as the one to show when the Write page opens; '' = start with a new one. */
+	public static function open_draft( $uid, $id ) {
+		if ( '' === $id ) {
+			delete_user_meta( $uid, self::OPEN_DRAFT );
+		} else {
+			update_user_meta( $uid, self::OPEN_DRAFT, $id );
+		}
+	}
+
+	/** Saves a draft. The subject is its name in the list, so it is required. @return true|WP_Error */
+	public static function save_draft( $uid, array $draft ) {
+		if ( '' === trim( $draft['subject'] ) ) {
+			return new WP_Error( 'mcc_subject', __( 'Fill in the subject first. It is the name of the draft.', 'mc-composer' ) );
+		}
+		self::store_draft( $uid, $draft );
+		return true;
+	}
+
+	private static function store_draft( $uid, array $draft ) {
+		$draft['updated'] = time();
+		// WordPress strips slashes from meta values, so add them first.
+		update_user_meta( $uid, self::DRAFT_PREFIX . $draft['draft_id'], wp_slash( $draft ) );
+	}
+
+	public static function delete_draft( $uid, $id ) {
+		delete_user_meta( $uid, self::DRAFT_PREFIX . $id );
+		if ( get_user_meta( $uid, self::OPEN_DRAFT, true ) === $id ) {
+			self::open_draft( $uid, '' );
+		}
+	}
+
+	/** Name of a draft in the list. Only a draft from before version 0.11 can be without a subject. */
+	public static function draft_label( array $draft ) {
+		return '' !== trim( $draft['subject'] ) ? $draft['subject'] : __( '(no subject yet)', 'mc-composer' );
 	}
 
 	/**
@@ -147,6 +250,44 @@ class MCC_Service {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * When the draft is to be sent.
+	 *
+	 * @return int|WP_Error Timestamp, or 0 = right away. An error when the moment is incomplete, does
+	 *                      not exist or has passed: that must never turn into sending right away.
+	 */
+	public static function planned_time( array $draft ) {
+		$date = $draft['send_date'];
+		$time = $draft['send_time'];
+		if ( '' === $date && '' === $time ) {
+			return 0;
+		}
+		if ( '' === $date || '' === $time ) {
+			return new WP_Error( 'mcc_plan', __( 'Fill in both the date and the time to plan the newsletter, or clear both to send it right away.', 'mc-composer' ) );
+		}
+		$at = DateTimeImmutable::createFromFormat( '!Y-m-d H:i', "$date $time", wp_timezone() );
+		// A date like 31 February, or the hour that is skipped when summer time starts, comes back different.
+		if ( ! $at || $at->format( 'Y-m-d H:i' ) !== "$date $time" ) {
+			return new WP_Error( 'mcc_plan', __( 'This date and time do not exist. Choose another moment to send the newsletter.', 'mc-composer' ) );
+		}
+		if ( $at->getTimestamp() <= time() ) {
+			/* translators: %s: date and time */
+			return new WP_Error( 'mcc_plan_past', sprintf( __( 'The planned moment, %s, has passed. Choose a new date and time, or clear them to send right away.', 'mc-composer' ), self::format_time( $at->getTimestamp() ) ) );
+		}
+		return $at->getTimestamp();
+	}
+
+	/** Whether the draft was meant to go out at a moment that has passed. */
+	public static function plan_expired( array $draft ) {
+		$at = self::planned_time( $draft );
+		return is_wp_error( $at ) && 'mcc_plan_past' === $at->get_error_code();
+	}
+
+	/** Date and time in the site's format and time zone. */
+	public static function format_time( $timestamp ) {
+		return wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $timestamp );
 	}
 
 	/** Whether Mailchimp is set up. */
@@ -402,7 +543,11 @@ class MCC_Service {
 		);
 	}
 
-	/** Sends to the whole audience, logs it and clears the draft. @return array|WP_Error */
+	/**
+	 * Sends to the whole audience, or plans that with Laposta. Logs it and removes the draft.
+	 *
+	 * @return array|WP_Error The log entry, with 'planned' = true when it goes out later.
+	 */
 	public static function send( $uid, array $draft ) {
 		$ok = self::validate( $draft );
 		if ( is_wp_error( $ok ) ) {
@@ -412,13 +557,20 @@ class MCC_Service {
 		if ( is_wp_error( $provider ) ) {
 			return $provider;
 		}
+		$at = self::planned_time( $draft );
+		if ( is_wp_error( $at ) ) {
+			return $at;
+		}
 		if ( 'laposta' === $provider ) {
-			return self::send_laposta( $uid, $draft );
+			return self::send_laposta( $uid, $draft, $at );
+		}
+		if ( $at ) {
+			return new WP_Error( 'mcc_plan', __( 'Planning only works with Laposta. Choose Laposta, or clear the date and time to send right away.', 'mc-composer' ) );
 		}
 
-		// Already sent (or perhaps sent) with Laposta, for example from another open tab.
+		// Already sent (or perhaps sent), for example from another open tab.
 		$mark = MCC_Send_Guard::get( $draft['draft_id'] );
-		if ( $mark && 'laposta' === $mark['provider'] ) {
+		if ( $mark ) {
 			return 'sent' === $mark['state'] ? self::already_sent() : self::send_unclear();
 		}
 
@@ -435,8 +587,8 @@ class MCC_Service {
 		return self::log_sent( $uid, $draft, 'mailchimp', $campaign['id'], $campaign['long_archive_url'] ?? ( $campaign['archive_url'] ?? '' ) );
 	}
 
-	private static function already_sent() {
-		return new WP_Error( 'mcc_already_sent', __( 'This newsletter was already sent, so it was not sent again. Use Start over to write a new one.', 'mc-composer' ) );
+	public static function already_sent() {
+		return new WP_Error( 'mcc_already_sent', __( 'This newsletter was already sent or planned, so it was not sent again. Choose New newsletter to write another one.', 'mc-composer' ) );
 	}
 
 	private static function send_unclear() {
@@ -447,7 +599,7 @@ class MCC_Service {
 	 * Laposta sends again on every call, so a send is claimed first and only released
 	 * when Laposta clearly refused it.
 	 */
-	private static function send_laposta( $uid, array $draft ) {
+	private static function send_laposta( $uid, array $draft, $at ) {
 		$api  = MCC_Laposta::from_settings();
 		$mark = MCC_Send_Guard::get( $draft['draft_id'] );
 
@@ -458,7 +610,8 @@ class MCC_Service {
 			// An earlier attempt never got an answer: ask Laposta what became of it.
 			$earlier = $api->get_campaign( $mark['campaign_id'] );
 			if ( ! is_wp_error( $earlier ) && MCC_Laposta::is_sent( $earlier ) ) {
-				return self::finish_laposta( $uid, $draft, $earlier );
+				$when = MCC_Laposta::send_time( $earlier );
+				return self::finish_laposta( $uid, $draft, $earlier, $when > time() + MINUTE_IN_SECONDS ? $when : 0 );
 			}
 			if ( is_wp_error( $earlier ) || time() - $mark['time'] < MCC_Send_Guard::WAIT ) {
 				return self::send_unclear();
@@ -472,12 +625,16 @@ class MCC_Service {
 		if ( is_wp_error( $campaign ) ) {
 			return $campaign;
 		}
+		$at = self::planned_time( $draft ); // Building the email takes a while: the moment can have passed by now.
+		if ( is_wp_error( $at ) ) {
+			return $at;
+		}
 		$id = $campaign['campaign_id'];
 		if ( ! MCC_Send_Guard::claim( $draft['draft_id'], 'laposta', $id ) ) {
 			$mark = MCC_Send_Guard::get( $draft['draft_id'] );
 			return $mark && 'sent' === $mark['state'] ? self::already_sent() : self::send_unclear();
 		}
-		$res = $api->send( $id );
+		$res = $api->send( $id, $at );
 		if ( is_wp_error( $res ) ) {
 			$status = (int) ( $res->get_error_data()['status'] ?? 0 );
 			if ( $status >= 400 && $status < 500 ) {
@@ -489,31 +646,134 @@ class MCC_Service {
 				return self::send_unclear();
 			}
 			$campaign = $check;
-		} elseif ( ! empty( $res['campaign']['web'] ) ) {
-			$campaign['web'] = $res['campaign']['web'];
+		} else {
+			$campaign = array_filter( (array) ( $res['campaign'] ?? array() ) ) + $campaign;
 		}
-		return self::finish_laposta( $uid, $draft, $campaign );
+		// Laposta's own time counts, so that the page never shows another moment than the real one.
+		$when = $at ? MCC_Laposta::send_time( $campaign ) : 0;
+		return self::finish_laposta( $uid, $draft, $campaign, $when ? $when : $at );
 	}
 
-	private static function finish_laposta( $uid, array $draft, array $campaign ) {
+	/** @param int $at When it goes out; 0 = it is being sent now. */
+	private static function finish_laposta( $uid, array $draft, array $campaign, $at ) {
 		MCC_Send_Guard::record( $draft['draft_id'], 'laposta', $campaign['campaign_id'] );
+		if ( $at ) {
+			return self::log_planned( $uid, $draft, $campaign, $at );
+		}
 		return self::log_sent( $uid, $draft, 'laposta', $campaign['campaign_id'], $campaign['web'] ?? '' );
 	}
 
 	private static function log_sent( $uid, array $draft, $provider, $id, $url ) {
-		$entry     = array(
+		$entry = array(
 			'id'          => $id,
 			'subject'     => $draft['subject'],
 			'time'        => time(),
 			'archive_url' => $url,
 			'provider'    => $provider,
 		);
+		self::add_history( $entry );
+		self::delete_draft( $uid, $draft['draft_id'] );
+
+		return $entry;
+	}
+
+	private static function add_history( array $entry ) {
 		$history   = get_option( 'mcc_history', array() );
 		$history[] = $entry;
 		update_option( 'mcc_history', array_slice( $history, -50 ), false );
-		self::clear_draft( $uid );
+	}
+
+	/* =========================================================
+	 * Planned with Laposta: kept apart, with the draft, until they are sent
+	 * ======================================================= */
+
+	private static function log_planned( $uid, array $draft, array $campaign, $at ) {
+		$entry   = array(
+			'id'       => $campaign['campaign_id'],
+			'subject'  => $draft['subject'],
+			'time'     => $at,
+			'provider' => 'laposta',
+			'planned'  => true,
+			'draft'    => $draft,
+		);
+		$planned = get_option( 'mcc_planned', array() );
+		$planned[ $entry['id'] ] = $entry;
+		update_option( 'mcc_planned', $planned, false );
+		self::delete_draft( $uid, $draft['draft_id'] );
 
 		return $entry;
+	}
+
+	private static function forget_planned( $id ) {
+		$planned = get_option( 'mcc_planned', array() );
+		unset( $planned[ $id ] );
+		update_option( 'mcc_planned', $planned, false );
+	}
+
+	/**
+	 * The planned newsletters, first one first. The ones that went out move to the history.
+	 *
+	 * @return array id => entry, with 'status': planned, waiting (moment passed, not sent yet),
+	 *               gone (deleted in Laposta) or unknown (Laposta gave no answer).
+	 */
+	public static function planned() {
+		$planned = get_option( 'mcc_planned', array() );
+		foreach ( $planned as $id => $p ) {
+			$planned[ $id ]['status'] = 'planned';
+			if ( $p['time'] > time() ) {
+				continue;
+			}
+			$campaign = MCC_Laposta::from_settings()->get_campaign( $id );
+			if ( MCC_Laposta::is_gone( $campaign ) ) {
+				$planned[ $id ]['status'] = 'gone';
+			} elseif ( is_wp_error( $campaign ) ) {
+				$planned[ $id ]['status'] = 'unknown';
+			} elseif ( MCC_Laposta::has_started( $campaign ) ) {
+				self::forget_planned( $id );
+				self::add_history( array(
+					'id'          => $id,
+					'subject'     => $p['subject'],
+					'time'        => $p['time'],
+					'archive_url' => $campaign['web'] ?? '',
+					'provider'    => 'laposta',
+				) );
+				unset( $planned[ $id ] );
+			} else {
+				$planned[ $id ]['status'] = 'waiting';
+			}
+		}
+		uasort( $planned, function ( $a, $b ) {
+			return $a['time'] <=> $b['time'];
+		} );
+		return $planned;
+	}
+
+	/** Cancels a planned newsletter and puts it back in the drafts of this user. @return array|WP_Error The draft. */
+	public static function cancel_planned( $uid, $id ) {
+		$p = get_option( 'mcc_planned', array() )[ $id ] ?? null;
+		if ( ! $p ) {
+			return new WP_Error( 'mcc_plan', __( 'This newsletter is no longer planned.', 'mc-composer' ) );
+		}
+		$api      = MCC_Laposta::from_settings();
+		$campaign = $api->get_campaign( $id );
+		if ( ! MCC_Laposta::is_gone( $campaign ) ) {
+			if ( is_wp_error( $campaign ) ) {
+				return $campaign;
+			}
+			if ( MCC_Laposta::has_started( $campaign ) || abs( $p['time'] - time() ) < MINUTE_IN_SECONDS ) {
+				return new WP_Error( 'mcc_plan', __( 'It is too late to cancel: this newsletter is being sent.', 'mc-composer' ) );
+			}
+			$res = $api->delete_campaign( $id );
+			if ( is_wp_error( $res ) && ! MCC_Laposta::is_gone( $api->get_campaign( $id ) ) ) {
+				/* translators: %s: reason */
+				return new WP_Error( 'mcc_plan', sprintf( __( 'Cancelling did not work, so the newsletter may still go out. Try again or delete it in Laposta. %s', 'mc-composer' ), $res->get_error_message() ) );
+			}
+		}
+		$draft = self::as_new( $p['draft'] );
+		self::store_draft( $uid, $draft );
+		self::open_draft( $uid, $draft['draft_id'] );
+		self::forget_planned( $id );
+		return $draft;
 	}
 
 	/* =========================================================

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.0
+- Keep several drafts. Pick one from the menu at the top of the Write page; it opens with its text, photos, template, service and test addresses. Your current draft is kept.
+- A draft is listed by its subject, so the subject is required to save a draft or see a preview.
+- A draft leaves the list once the newsletter is sent. Delete draft removes one without sending; it replaces Start over.
+- Planner for Laposta: choose a date and time to send the newsletter, or leave them empty to send it right away. Planned newsletters are listed on the Write page, where you can cancel them; they then go back to your drafts.
+- The date and time are saved with the draft. If they have passed, nothing is sent until you choose a new moment or clear them.
+- Switching drafts warns you when there are changes you did not save.
+- A Mailchimp newsletter that was already sent cannot be sent again from a second tab, as was already the case for Laposta.
+- AI abilities work with several drafts: `draft_id` picks one, and `new_draft` starts another.
+- Backslashes in the text are no longer lost when a draft is saved.
+
 ## 0.10.3
 - Laposta: on the free plan, the "Verzonden met Laposta" badge now sits inside the email's footer, where the template has `*|REWARDS|*`, instead of in a bar across the whole window.
 
