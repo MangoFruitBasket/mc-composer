@@ -6,7 +6,7 @@
  * The MCP Adapter plugin turns these abilities into MCP tools, so an AI client that is
  * connected to this site can write the draft, add photos, pick a template, preview it
  * and send test emails. It works as the WordPress user it is connected with: the draft
- * it writes is that user's draft on Newsletter → Write.
+ * it writes is one of that user's drafts on Newsletter → Write.
  *
  * Sending to the whole audience is only possible when it is switched on in
  * Newsletter → Settings, and the assistant must repeat the exact subject to confirm.
@@ -86,6 +86,13 @@ class MCC_Abilities {
 		);
 	}
 
+	private static function draft_id_schema() {
+		return array(
+			'type'        => 'string',
+			'description' => 'Which draft, as listed by get-overview. Leave out for the open draft: the one last worked on in wp-admin.',
+		);
+	}
+
 	private static function obj() {
 		return array( 'type' => 'object' );
 	}
@@ -98,7 +105,7 @@ class MCC_Abilities {
 
 		wp_register_ability( self::NS . 'get-overview', array(
 			'label'               => __( 'Newsletter overview', 'mc-composer' ),
-			'description'         => 'Start here. Shows which services (Mailchimp, Laposta) are set up, the audience and its size, the sender, the available templates (id, name, which is the default), whether AI may send to the audience, and a short summary of the current draft.',
+			'description'         => 'Start here. Shows which services (Mailchimp, Laposta) are set up, the audience and its size, the sender, the available templates (id, name, which is the default), whether AI may send to the audience, a summary of the open draft (the one last worked on in wp-admin), the list of all drafts with their draft_id, and the newsletters that are planned.',
 			'category'            => self::CATEGORY,
 			'output_schema'       => self::obj(),
 			'execute_callback'    => array( __CLASS__, 'get_overview' ),
@@ -108,8 +115,13 @@ class MCC_Abilities {
 
 		wp_register_ability( self::NS . 'get-draft', array(
 			'label'               => __( 'Get newsletter draft', 'mc-composer' ),
-			'description'         => 'Returns the full current newsletter draft: subject, preview text, template, test email addresses and every item (heading, text, photo, buttons), plus which title fields are still empty.',
+			'description'         => 'Returns one full newsletter draft (the open one, unless you pass draft_id): subject, preview text, template, test email addresses and every item (heading, text, photo, buttons), plus which title fields are still empty.',
 			'category'            => self::CATEGORY,
+			'input_schema'        => array(
+				'type'       => 'object',
+				'default'    => array(),
+				'properties' => array( 'draft_id' => self::draft_id_schema() ),
+			),
 			'output_schema'       => self::obj(),
 			'execute_callback'    => array( __CLASS__, 'get_draft' ),
 			'permission_callback' => $perm,
@@ -118,17 +130,20 @@ class MCC_Abilities {
 
 		wp_register_ability( self::NS . 'save-draft', array(
 			'label'               => __( 'Save newsletter draft', 'mc-composer' ),
-			'description'         => 'Writes the newsletter draft. Only the fields you pass change. items_mode "replace" (default) replaces all items, "append" adds the given items at the end. Every item needs a heading before a test or send. Nothing is sent. The draft then also shows on Newsletter → Write in wp-admin.',
+			'description'         => 'Changes a newsletter draft: the open one, or the one in draft_id. Set new_draft to true to start a separate draft and leave the others alone. Only the fields you pass change. items_mode "replace" (default) replaces all items, "append" adds the given items at the end. Every item needs a heading before a test or send. Nothing is sent. The draft is then in the draft list on Newsletter → Write in wp-admin.',
 			'category'            => self::CATEGORY,
 			'input_schema'        => array(
 				'type'       => 'object',
 				'default'    => array(),
 				'properties' => array(
-					'subject'     => array( 'type' => 'string', 'description' => 'Email subject line. Required before a test or send.' ),
+					'draft_id'    => self::draft_id_schema(),
+					'new_draft'   => array( 'type' => 'boolean', 'default' => false, 'description' => 'True = make a new draft. Do not combine with draft_id.' ),
+					'subject'     => array( 'type' => 'string', 'description' => 'Email subject line, also the name of the draft in the list. Required: a draft without a subject is not saved.' ),
 					'preheader'   => array( 'type' => 'string', 'description' => 'Preview text shown after the subject in the inbox.' ),
 					'template'    => array( 'type' => 'string', 'description' => 'Template id from get-overview.' ),
 					'test_emails' => array( 'type' => 'string', 'description' => 'Comma-separated addresses that get test emails.' ),
 					'provider'    => array( 'type' => 'string', 'enum' => array( 'mailchimp', 'laposta' ), 'description' => 'Which service sends the test and the newsletter. Required when both are set up; ask the user which one.' ),
+					'send_at'     => array( 'type' => 'string', 'description' => 'When to send, as "YYYY-MM-DD HH:MM" in the site\'s time zone; "" = right away. Laposta only. Saving it plans nothing: that happens with send-to-audience, or when a person presses the button.' ),
 					'items'       => array( 'type' => 'array', 'items' => self::item_schema() ),
 					'items_mode'  => array( 'type' => 'string', 'enum' => array( 'replace', 'append' ), 'default' => 'replace' ),
 				),
@@ -181,8 +196,13 @@ class MCC_Abilities {
 
 		wp_register_ability( self::NS . 'preview', array(
 			'label'               => __( 'Preview newsletter', 'mc-composer' ),
-			'description'         => 'Builds the email HTML of the current draft in its template, without sending or uploading anything. Feed blocks show the current items; tags like *|UNSUB|* are only filled in when sending. Also lists empty title fields.',
+			'description'         => 'Builds the email HTML of a draft (the open one, or the one in draft_id) in its template, without sending or uploading anything. Feed blocks show the current items; tags like *|UNSUB|* are only filled in when sending. Also lists empty title fields.',
 			'category'            => self::CATEGORY,
+			'input_schema'        => array(
+				'type'       => 'object',
+				'default'    => array(),
+				'properties' => array( 'draft_id' => self::draft_id_schema() ),
+			),
 			'output_schema'       => self::obj(),
 			'execute_callback'    => array( __CLASS__, 'preview' ),
 			'permission_callback' => $perm,
@@ -191,13 +211,14 @@ class MCC_Abilities {
 
 		wp_register_ability( self::NS . 'send-test', array(
 			'label'               => __( 'Send test email', 'mc-composer' ),
-			'description'         => 'Sends the current draft as a test email through the draft\'s provider (Mailchimp or Laposta), to the given addresses or else to the draft\'s test addresses. The subject and every item heading must be filled in, and the provider chosen when both are set up. With Mailchimp, photos and files are copied there. Only the test addresses receive it, not the audience.',
+			'description'         => 'Sends a draft (the open one, or the one in draft_id) as a test email through the draft\'s provider (Mailchimp or Laposta), to the given addresses or else to the draft\'s test addresses. The subject and every item heading must be filled in, and the provider chosen when both are set up. With Mailchimp, photos and files are copied there. Only the test addresses receive it, not the audience.',
 			'category'            => self::CATEGORY,
 			'input_schema'        => array(
 				'type'       => 'object',
 				'default'    => array(),
 				'properties' => array(
-					'emails' => array( 'type' => 'array', 'items' => array( 'type' => 'string' ), 'description' => 'Optional. Overrides and saves the draft\'s test addresses.' ),
+					'draft_id' => self::draft_id_schema(),
+					'emails'   => array( 'type' => 'array', 'items' => array( 'type' => 'string' ), 'description' => 'Optional. Overrides and saves the draft\'s test addresses.' ),
 				),
 			),
 			'output_schema'       => self::obj(),
@@ -208,11 +229,12 @@ class MCC_Abilities {
 
 		wp_register_ability( self::NS . 'send-to-audience', array(
 			'label'               => __( 'Send newsletter to audience', 'mc-composer' ),
-			'description'         => 'Sends the current draft to EVERYONE in the Mailchimp audience or Laposta list, depending on the draft\'s provider. Cannot be undone. Only works when "Allow AI assistants to send" is switched on in Newsletter → Settings. Only call this when the user explicitly asked to send now, and pass the exact subject as confirm_subject.',
+			'description'         => 'Sends a draft (the open one, or the one in draft_id) to EVERYONE in the Mailchimp audience or Laposta list, depending on the draft\'s provider. Cannot be undone. The draft is removed from the list afterwards. A draft with send_at is planned in Laposta for that moment instead of sent right away (planned_for in the answer), and can be cancelled by a person on Newsletter → Write; tell the user which of the two will happen. Only works when "Allow AI assistants to send" is switched on in Newsletter → Settings. Only call this when the user explicitly asked to send now, and pass the exact subject as confirm_subject.',
 			'category'            => self::CATEGORY,
 			'input_schema'        => array(
 				'type'       => 'object',
 				'properties' => array(
+					'draft_id'        => self::draft_id_schema(),
 					'confirm_subject' => array( 'type' => 'string', 'description' => 'Must be exactly the draft subject.' ),
 				),
 				'required'   => array( 'confirm_subject' ),
@@ -353,18 +375,28 @@ class MCC_Abilities {
 			);
 		}
 		return array(
+			'draft_id'               => $draft['draft_id'],
 			'subject'                => $draft['subject'],
 			'preheader'              => $draft['preheader'],
 			'template'               => $draft['template'],
 			'template_name'          => $templates[ $draft['template'] ]['name'] ?? '',
 			'test_emails'            => $draft['test_emails'],
 			'provider'               => MCC_Service::provider( $draft ),
+			'send_at'                => trim( $draft['send_date'] . ' ' . $draft['send_time'] ), // '' = right away.
+			'send_at_passed'         => MCC_Service::plan_expired( $draft ),
 			'items'                  => $items,
 			'missing_subject'        => '' === trim( $draft['subject'] ),
 			'items_without_heading'  => MCC_Service::items_without_heading( $draft ),
 			'template_standalone'    => mcc_template_is_standalone( $draft['template'] ),
-			'edit_url'               => admin_url( 'admin.php?page=mcc-compose' ),
+			'edit_url'               => admin_url( 'admin.php?page=mcc-compose&draft=' . $draft['draft_id'] ),
 		);
+	}
+
+	/** The draft an ability works on. @return array|WP_Error */
+	private static function pick_draft( array $in ) {
+		$id    = sanitize_key( (string) ( $in['draft_id'] ?? '' ) );
+		$draft = MCC_Service::get_draft( get_current_user_id(), $id );
+		return $draft ? $draft : new WP_Error( 'mcc_draft', sprintf( 'There is no draft "%s": it was sent or deleted, or the id is wrong. get-overview lists the drafts.', $id ) );
 	}
 
 	/* =========================================================
@@ -373,6 +405,7 @@ class MCC_Abilities {
 
 	public static function get_overview( $input = null ) {
 		$uid   = get_current_user_id();
+		$all   = MCC_Service::drafts( $uid );
 		$draft = MCC_Service::get_draft( $uid );
 		$aud   = MCC_Service::audience();
 		$ready = MCC_Service::laposta_ready();
@@ -389,12 +422,28 @@ class MCC_Abilities {
 			'templates'         => self::templates_out(),
 			'ai_can_send'       => '1' === get_option( 'mcc_ai_can_send' ),
 			'draft'             => array(
+				'draft_id'   => isset( $all[ $draft['draft_id'] ] ) ? $draft['draft_id'] : '', // '' = nothing open.
 				'subject'    => $draft['subject'],
 				'template'   => $draft['template'],
 				'provider'   => MCC_Service::provider( $draft ),
 				'item_count' => count( $draft['items'] ),
 				'headings'   => array_map( function ( $it ) { return $it['heading']; }, array_values( $draft['items'] ) ),
 			),
+			'drafts'            => array_values( array_map( function ( $d ) {
+				return array(
+					'draft_id' => $d['draft_id'],
+					'subject'  => $d['subject'],
+					'saved_at' => wp_date( 'Y-m-d H:i', $d['updated'] ),
+				);
+			}, $all ) ),
+			'planned'           => array_values( array_map( function ( $p ) {
+				return array(
+					'subject'     => $p['subject'],
+					'planned_for' => wp_date( 'Y-m-d H:i', $p['time'] ),
+					'status'      => $p['status'],
+				);
+			}, MCC_Service::planned() ) ),
+			'timezone'          => wp_timezone_string(),
 			'edit_url'          => admin_url( 'admin.php?page=mcc-compose' ),
 		);
 	}
@@ -480,13 +529,28 @@ class MCC_Abilities {
 	}
 
 	public static function get_draft( $input = null ) {
-		return self::draft_out( MCC_Service::get_draft( get_current_user_id() ) );
+		$draft = self::pick_draft( self::in( $input ) );
+		if ( is_wp_error( $draft ) ) {
+			return $draft;
+		}
+		$out = self::draft_out( $draft );
+		if ( ! $draft['updated'] ) { // Nothing open: this is an empty newsletter that is not saved yet.
+			$out['draft_id'] = '';
+			$out['edit_url'] = admin_url( 'admin.php?page=mcc-compose&draft=new' );
+		}
+		return $out;
 	}
 
 	public static function save_draft( $input = null ) {
 		$in    = self::in( $input );
 		$uid   = get_current_user_id();
-		$draft = MCC_Service::get_draft( $uid );
+		if ( ! empty( $in['new_draft'] ) && ! empty( $in['draft_id'] ) ) {
+			return new WP_Error( 'mcc_draft', 'Give either new_draft or draft_id, not both.' );
+		}
+		$draft = empty( $in['new_draft'] ) ? self::pick_draft( $in ) : MCC_Service::new_draft( $uid );
+		if ( is_wp_error( $draft ) ) {
+			return $draft;
+		}
 
 		foreach ( array( 'subject', 'preheader', 'test_emails' ) as $f ) {
 			if ( isset( $in[ $f ] ) ) {
@@ -506,6 +570,14 @@ class MCC_Abilities {
 			}
 			$draft['provider'] = $in['provider'];
 		}
+		if ( isset( $in['send_at'] ) ) {
+			$at = trim( str_replace( 'T', ' ', (string) $in['send_at'] ) );
+			list( $draft['send_date'], $draft['send_time'] ) = array_pad( explode( ' ', $at, 2 ), 2, '' );
+			$ok = MCC_Service::planned_time( $draft );
+			if ( is_wp_error( $ok ) ) {
+				return $ok;
+			}
+		}
 		if ( isset( $in['items'] ) ) {
 			$items = MCC_Service::sanitize_items( $in['items'], false );
 			if ( 'append' === ( $in['items_mode'] ?? 'replace' ) ) {
@@ -514,7 +586,14 @@ class MCC_Abilities {
 				$draft['items'] = $items;
 			}
 		}
-		MCC_Service::save_draft( $uid, $draft );
+		$first = ! $draft['updated'] && empty( $in['new_draft'] );
+		$ok    = MCC_Service::save_draft( $uid, $draft );
+		if ( is_wp_error( $ok ) ) {
+			return $ok;
+		}
+		if ( $first ) { // Nothing was open, so this becomes the open draft.
+			MCC_Service::open_draft( $uid, $draft['draft_id'] );
+		}
 
 		$out          = self::draft_out( $draft );
 		$out['saved'] = true;
@@ -631,7 +710,10 @@ class MCC_Abilities {
 	}
 
 	public static function preview( $input = null ) {
-		$draft = MCC_Service::get_draft( get_current_user_id() );
+		$draft = self::pick_draft( self::in( $input ) );
+		if ( is_wp_error( $draft ) ) {
+			return $draft;
+		}
 		$html  = MCC_Service::preview_html( $draft );
 		if ( is_wp_error( $html ) ) {
 			return $html;
@@ -647,10 +729,16 @@ class MCC_Abilities {
 	public static function send_test( $input = null ) {
 		$in    = self::in( $input );
 		$uid   = get_current_user_id();
-		$draft = MCC_Service::get_draft( $uid );
+		$draft = self::pick_draft( $in );
+		if ( is_wp_error( $draft ) ) {
+			return $draft;
+		}
 		if ( ! empty( $in['emails'] ) ) {
 			$draft['test_emails'] = implode( ', ', MCC_Service::parse_emails( (array) $in['emails'] ) );
-			MCC_Service::save_draft( $uid, $draft );
+			$ok = MCC_Service::save_draft( $uid, $draft );
+			if ( is_wp_error( $ok ) ) {
+				return $ok;
+			}
 		}
 		$res = MCC_Service::send_test( $uid, $draft, MCC_Service::parse_emails( $draft['test_emails'] ) );
 		if ( is_wp_error( $res ) ) {
@@ -670,13 +758,24 @@ class MCC_Abilities {
 			return new WP_Error( 'mcc_ai_send_off', 'Sending to the audience by AI is switched off. A person has to press "Send to audience" on Newsletter → Write, or switch it on in Newsletter → Settings.' );
 		}
 		$uid   = get_current_user_id();
-		$draft = MCC_Service::get_draft( $uid );
+		$draft = self::pick_draft( $in );
+		if ( is_wp_error( $draft ) ) {
+			return $draft;
+		}
 		if ( '' === $draft['subject'] || trim( (string) ( $in['confirm_subject'] ?? '' ) ) !== $draft['subject'] ) {
 			return new WP_Error( 'mcc_confirm', 'confirm_subject does not match the draft subject, so nothing was sent.' );
 		}
 		$res = MCC_Service::send( $uid, $draft );
 		if ( is_wp_error( $res ) ) {
 			return $res;
+		}
+		if ( ! empty( $res['planned'] ) ) {
+			return array(
+				'sent'        => false,
+				'planned_for' => wp_date( 'Y-m-d H:i', $res['time'] ),
+				'subject'     => $res['subject'],
+				'provider'    => $res['provider'],
+			);
 		}
 		return array(
 			'sent'        => true,

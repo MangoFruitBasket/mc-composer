@@ -44,6 +44,19 @@ class MCC_Admin {
 				'useThis'      => __( 'Use this', 'mc-composer' ),
 				'confirmItem'  => __( 'Remove this item?', 'mc-composer' ),
 				'untitled'     => __( '(no heading yet)', 'mc-composer' ),
+				'confirmDraft' => __( 'Delete this draft? This cannot be undone.', 'mc-composer' ),
+				'unsaved'      => __( 'You have changes that are not saved. Leave this newsletter without saving them?', 'mc-composer' ),
+				'confirmPlan'  => __( 'Cancel this planned newsletter? It will not be sent, and goes back to your drafts.', 'mc-composer' ),
+				'needPlan'     => __( 'Fill in both the date and the time to plan the newsletter, or clear both to send it right away.', 'mc-composer' ),
+				'planLaposta'  => __( 'Planning only works with Laposta. Choose Laposta, or clear the date and time to send right away.', 'mc-composer' ),
+				'rightAway'    => __( 'Right away', 'mc-composer' ),
+				'sendButton'   => __( 'Send to audience', 'mc-composer' ),
+				'planButton'   => __( 'Plan newsletter', 'mc-composer' ),
+				'sendTitle'    => __( 'Send the newsletter now?', 'mc-composer' ),
+				'planTitle'    => __( 'Plan the newsletter?', 'mc-composer' ),
+				'sendYes'      => __( 'Yes, send it now', 'mc-composer' ),
+				'planYes'      => __( 'Yes, plan it', 'mc-composer' ),
+				'locale'       => str_replace( '_', '-', get_user_locale() ),
 				'needProvider' => __( 'Choose Mailchimp or Laposta first.', 'mc-composer' ),
 				'needTitles'   => __( 'Fill in all title fields first. The empty ones are marked in red.', 'mc-composer' ),
 			) );
@@ -277,19 +290,25 @@ class MCC_Admin {
 	 * Compose page
 	 * ======================================================= */
 
-	private function get_draft() {
-		return MCC_Service::get_draft( get_current_user_id() );
-	}
-
 	public function page_compose() {
 		if ( ! current_user_can( self::CAP ) ) {
 			return;
 		}
 		$uid     = get_current_user_id();
-		$draft   = $this->get_draft();
+		$planned = MCC_Service::planned(); // First: moves the ones that went out to the history.
+		$drafts  = MCC_Service::drafts( $uid );
+		$asked   = sanitize_key( wp_unslash( $_GET['draft'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$draft   = 'new' === $asked ? null : MCC_Service::get_draft( $uid, $asked );
 		$notice  = get_transient( 'mcc_notice_' . $uid );
 		$preview = isset( $_GET['preview'] ) ? get_transient( 'mcc_preview_' . $uid ) : false; // phpcs:ignore WordPress.Security.NonceVerification
 		delete_transient( 'mcc_notice_' . $uid );
+
+		if ( ! $draft ) {
+			$draft = MCC_Service::new_draft( $uid );
+			if ( 'new' !== $asked && ! $notice ) {
+				$notice = array( 'type' => 'info', 'msg' => __( 'That draft is no longer there: it was sent, planned or deleted.', 'mc-composer' ) );
+			}
+		}
 
 		$providers = MCC_Service::ready_providers();
 		$ready     = (bool) $providers;
@@ -313,9 +332,15 @@ class MCC_Admin {
 				</p></div>
 			<?php endif; ?>
 
+			<?php if ( MCC_Service::plan_expired( $draft ) ) : ?>
+				<div class="notice notice-warning"><p><?php echo esc_html( MCC_Service::planned_time( $draft )->get_error_message() ); ?> <?php esc_html_e( 'Nothing was sent.', 'mc-composer' ); ?></p></div>
+			<?php endif; ?>
+
+			<?php $this->render_draft_bar( $drafts, $draft['draft_id'] ); ?>
+
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="mcc-form">
 				<input type="hidden" name="action" value="mcc_compose">
-				<input type="hidden" name="mcc_confirm" id="mcc_confirm" value="0">
+				<input type="hidden" name="mcc_confirm" id="mcc_confirm" value="">
 				<input type="hidden" name="mcc_campaign_id" value="<?php echo esc_attr( $draft['campaign_id'] ); ?>">
 				<input type="hidden" name="mcc_laposta_id" value="<?php echo esc_attr( $draft['laposta_id'] ); ?>">
 				<input type="hidden" name="mcc_draft_id" value="<?php echo esc_attr( $draft['draft_id'] ); ?>">
@@ -325,7 +350,7 @@ class MCC_Admin {
 					<div class="mcc-main">
 						<p>
 							<label for="mcc_subject" class="mcc-label"><?php esc_html_e( 'Subject', 'mc-composer' ); ?> <span class="mcc-required" aria-hidden="true">*</span></label>
-							<input type="text" id="mcc_subject" name="mcc_subject" class="widefat mcc-subject" maxlength="150" value="<?php echo esc_attr( $draft['subject'] ); ?>" required>
+							<input type="text" id="mcc_subject" name="mcc_subject" class="widefat mcc-subject" maxlength="150" value="<?php echo esc_attr( $draft['subject'] ); ?>" pattern=".*\S.*" title="<?php esc_attr_e( 'The subject is also the name of the draft.', 'mc-composer' ); ?>" required>
 						</p>
 						<p>
 							<label for="mcc_preheader" class="mcc-label"><?php esc_html_e( 'Preview text', 'mc-composer' ); ?> <span class="mcc-hint"><?php esc_html_e( '(shown after the subject in the inbox)', 'mc-composer' ); ?></span></label>
@@ -363,7 +388,7 @@ class MCC_Admin {
 
 						<div class="mcc-box">
 							<h2><?php esc_html_e( 'Check it', 'mc-composer' ); ?></h2>
-							<button type="submit" name="mcc_do" value="preview" class="button widefat" formnovalidate><?php esc_html_e( 'Preview', 'mc-composer' ); ?></button>
+							<button type="submit" name="mcc_do" value="preview" class="button widefat"><?php esc_html_e( 'Preview', 'mc-composer' ); ?></button>
 							<p>
 								<label for="mcc_test_emails" class="mcc-label"><?php esc_html_e( 'Send a test to', 'mc-composer' ); ?></label>
 								<input type="text" id="mcc_test_emails" name="mcc_test_emails" class="widefat" value="<?php echo esc_attr( $draft['test_emails'] ); ?>" placeholder="you@example.com, other@example.com">
@@ -373,9 +398,9 @@ class MCC_Admin {
 
 						<div class="mcc-box mcc-send">
 							<h2><?php esc_html_e( 'Send', 'mc-composer' ); ?></h2>
-							<button type="submit" name="mcc_do" value="send" class="button button-primary button-large widefat" <?php disabled( ! $ready ); ?>><?php esc_html_e( 'Send to audience', 'mc-composer' ); ?></button>
-							<p><button type="submit" name="mcc_do" value="save" class="button-link" formnovalidate><?php esc_html_e( 'Save draft', 'mc-composer' ); ?></button>
-							&nbsp;|&nbsp; <button type="submit" name="mcc_do" value="clear" class="button-link mcc-danger" formnovalidate><?php esc_html_e( 'Start over', 'mc-composer' ); ?></button></p>
+							<?php $this->render_planner( $draft, $providers ); ?>
+							<button type="submit" name="mcc_do" value="send" id="mcc-send-button" class="button button-primary button-large widefat" <?php disabled( ! $ready ); ?>><?php esc_html_e( 'Send to audience', 'mc-composer' ); ?></button>
+							<p><button type="submit" name="mcc_do" value="save" class="button-link"><?php esc_html_e( 'Save draft', 'mc-composer' ); ?></button></p>
 						</div>
 					</div>
 				</div>
@@ -389,7 +414,61 @@ class MCC_Admin {
 				<iframe class="mcc-preview" sandbox="" srcdoc="<?php echo esc_attr( $preview ); ?>"></iframe>
 			<?php endif; ?>
 
+			<?php $this->render_planned( $planned ); ?>
 			<?php $this->render_history(); ?>
+		</div>
+		<?php
+	}
+
+	/** The drafts to pick from, with save and delete. The buttons belong to the newsletter form below it. */
+	private function render_draft_bar( array $drafts, $current ) {
+		$saved = isset( $drafts[ $current ] );
+		?>
+		<div class="mcc-drafts">
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="mcc-drafts-form">
+				<input type="hidden" name="action" value="mcc_compose">
+				<input type="hidden" name="mcc_do" value="open">
+				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'mcc_compose' ) ); ?>">
+				<label for="mcc_open"><?php esc_html_e( 'Draft', 'mc-composer' ); ?></label>
+				<select id="mcc_open" name="mcc_open" autocomplete="off">
+					<option value="" <?php selected( ! $saved ); ?>><?php esc_html_e( 'New newsletter', 'mc-composer' ); ?></option>
+					<?php foreach ( $drafts as $id => $d ) : ?>
+						<option value="<?php echo esc_attr( $id ); ?>" <?php selected( $id === $current ); ?>><?php echo esc_html( MCC_Service::draft_label( $d ) . ( MCC_Service::plan_expired( $d ) ? ' ' . __( '– planned time has passed', 'mc-composer' ) : '' ) . ' (' . MCC_Service::format_time( $d['updated'] ) . ')' ); ?></option>
+					<?php endforeach; ?>
+				</select>
+			</form>
+			<button type="submit" form="mcc-form" name="mcc_do" value="save" class="button"><?php esc_html_e( 'Save draft', 'mc-composer' ); ?></button>
+			<?php if ( $saved ) : ?>
+				<button type="submit" form="mcc-form" name="mcc_do" value="delete" id="mcc-delete-draft" class="button-link mcc-danger" formnovalidate><?php esc_html_e( 'Delete draft', 'mc-composer' ); ?></button>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/** Date and time to send, for Laposta. Also shown when a draft has them but Laposta cannot be used, so they can be cleared. */
+	private function render_planner( array $draft, array $providers ) {
+		if ( ! in_array( 'laposta', $providers, true ) && '' === $draft['send_date'] . $draft['send_time'] ) {
+			return;
+		}
+		$zone = wp_timezone_string();
+		?>
+		<div id="mcc-planner">
+			<p class="mcc-label"><?php esc_html_e( 'When (Laposta only)', 'mc-composer' ); ?></p>
+			<p class="mcc-planner-fields">
+				<input type="date" id="mcc_send_date" name="mcc_send_date" autocomplete="off" aria-label="<?php esc_attr_e( 'Date', 'mc-composer' ); ?>" value="<?php echo esc_attr( $draft['send_date'] ); ?>">
+				<input type="time" id="mcc_send_time" name="mcc_send_time" autocomplete="off" aria-label="<?php esc_attr_e( 'Time', 'mc-composer' ); ?>" value="<?php echo esc_attr( $draft['send_time'] ); ?>">
+				<button type="button" class="button-link" id="mcc-plan-clear"><?php esc_html_e( 'Clear', 'mc-composer' ); ?></button>
+			</p>
+			<p class="mcc-hint">
+				<?php
+				/* translators: %s: time zone, e.g. Europe/Amsterdam */
+				echo esc_html( sprintf( __( 'Empty = sent right away. Time zone: %s.', 'mc-composer' ), $zone ) );
+				if ( preg_match( '/^[+-]/', $zone ) ) {
+					echo ' ' . esc_html__( 'This is a fixed offset without summer time. Choose a city under Settings → General to include it.', 'mc-composer' );
+				}
+				echo ' ' . esc_html__( 'Saving a draft keeps the date and time, but only the button below plans it. Feed items (such as agenda, news and videos) are filled in when you plan it, so later changes in them are not in the email.', 'mc-composer' );
+				?>
+			</p>
 		</div>
 		<?php
 	}
@@ -485,10 +564,11 @@ class MCC_Admin {
 		?>
 		<div id="mcc-modal" class="mcc-modal" hidden>
 			<div class="mcc-modal-box" role="dialog" aria-modal="true" aria-labelledby="mcc-modal-title">
-				<h2 id="mcc-modal-title"><span class="dashicons dashicons-warning"></span> <?php esc_html_e( 'Send the newsletter now?', 'mc-composer' ); ?></h2>
+				<h2 id="mcc-modal-title"><span class="dashicons dashicons-warning"></span> <span id="mcc-modal-question"></span></h2>
 				<table class="mcc-modal-facts">
 					<tr><th><?php esc_html_e( 'Subject', 'mc-composer' ); ?></th><td id="mcc-modal-subject"></td></tr>
 					<tr><th><?php esc_html_e( 'Template', 'mc-composer' ); ?></th><td id="mcc-modal-template"></td></tr>
+					<tr><th><?php esc_html_e( 'When', 'mc-composer' ); ?></th><td><strong id="mcc-modal-when"></strong> <span id="mcc-modal-zone">(<?php echo esc_html( wp_timezone_string() ); ?>)</span></td></tr>
 					<?php foreach ( $providers as $id ) : ?>
 						<?php
 						$to    = MCC_Service::recipients( $id );
@@ -505,13 +585,50 @@ class MCC_Admin {
 						</td></tr>
 					<?php endforeach; ?>
 				</table>
-				<p><?php esc_html_e( 'Everyone in this audience will receive it straight away. A sent newsletter cannot be changed or called back. Did you check a test email first?', 'mc-composer' ); ?></p>
+				<p id="mcc-modal-plan-text"><?php esc_html_e( 'Everyone in this audience will receive it at that moment. Until then you can cancel it on this page. Feed items (such as agenda, news and videos) are filled in now and do not change anymore. Did you check a test email first?', 'mc-composer' ); ?></p>
+				<p id="mcc-modal-send-text"><?php esc_html_e( 'Everyone in this audience will receive it straight away. A sent newsletter cannot be changed or called back. Did you check a test email first?', 'mc-composer' ); ?></p>
 				<p class="mcc-modal-actions">
 					<button type="button" class="button button-large mcc-modal-cancel"><?php esc_html_e( 'Cancel', 'mc-composer' ); ?></button>
-					<button type="button" class="button button-primary button-large mcc-modal-send"><?php esc_html_e( 'Yes, send it now', 'mc-composer' ); ?></button>
+					<button type="button" class="button button-primary button-large mcc-modal-send"></button>
 				</p>
 			</div>
 		</div>
+		<?php
+	}
+
+	private function render_planned( array $planned ) {
+		if ( ! $planned ) {
+			return;
+		}
+		$notes = array(
+			'planned' => '',
+			'waiting' => __( 'The moment has passed, but Laposta has not started sending. Check it in Laposta.', 'mc-composer' ),
+			'gone'    => __( 'Deleted in Laposta, so it was not sent.', 'mc-composer' ),
+			'unknown' => __( 'Laposta gave no answer, so it is not certain that it was sent.', 'mc-composer' ),
+		);
+		?>
+		<h2><?php esc_html_e( 'Planned', 'mc-composer' ); ?></h2>
+		<p class="mcc-hint"><?php esc_html_e( 'To change a planned newsletter, cancel it. It goes back to your drafts, and you can plan it again.', 'mc-composer' ); ?></p>
+		<table class="widefat striped mcc-history mcc-planned">
+			<thead><tr><th><?php esc_html_e( 'Subject', 'mc-composer' ); ?></th><th><?php esc_html_e( 'Goes out', 'mc-composer' ); ?></th><th></th></tr></thead>
+			<tbody>
+			<?php foreach ( $planned as $id => $p ) : ?>
+				<tr>
+					<td><?php echo esc_html( $p['subject'] ); ?></td>
+					<td><?php echo esc_html( MCC_Service::format_time( $p['time'] ) ); ?><?php if ( $notes[ $p['status'] ] ) : ?><br><strong><?php echo esc_html( $notes[ $p['status'] ] ); ?></strong><?php endif; ?></td>
+					<td>
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="mcc-cancel-plan">
+							<input type="hidden" name="action" value="mcc_compose">
+							<input type="hidden" name="mcc_do" value="cancel_plan">
+							<input type="hidden" name="mcc_plan" value="<?php echo esc_attr( $id ); ?>">
+							<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'mcc_compose' ) ); ?>">
+							<button type="submit" class="button-link mcc-danger"><?php esc_html_e( 'Cancel, back to drafts', 'mc-composer' ); ?></button>
+						</form>
+					</td>
+				</tr>
+			<?php endforeach; ?>
+			</tbody>
+		</table>
 		<?php
 	}
 
@@ -549,6 +666,30 @@ class MCC_Admin {
 		check_admin_referer( 'mcc_compose' );
 
 		$uid = get_current_user_id();
+		$do  = sanitize_key( $_POST['mcc_do'] ?? 'save' );
+		$id  = sanitize_key( $_POST['mcc_draft_id'] ?? '' );
+
+		if ( 'open' === $do ) {
+			$open = sanitize_key( $_POST['mcc_open'] ?? '' );
+			if ( '' === $open || MCC_Service::get_draft( $uid, $open ) ) {
+				MCC_Service::open_draft( $uid, $open );
+			}
+			$this->back( $open );
+		}
+
+		if ( 'delete' === $do ) {
+			MCC_Service::delete_draft( $uid, $id );
+			$this->done( 'info', __( 'Draft deleted.', 'mc-composer' ) );
+		}
+
+		if ( 'cancel_plan' === $do ) {
+			$res = MCC_Service::cancel_planned( $uid, sanitize_text_field( wp_unslash( $_POST['mcc_plan'] ?? '' ) ) );
+			if ( is_wp_error( $res ) ) {
+				$this->done( 'error', esc_html( $res->get_error_message() ) );
+			}
+			$this->done( 'success', __( 'Cancelled: it will not be sent. The newsletter is back in your drafts.', 'mc-composer' ), $res['draft_id'] );
+		}
+
 		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$draft = array(
 			'subject'     => sanitize_text_field( wp_unslash( $_POST['mcc_subject'] ?? '' ) ),
@@ -559,66 +700,89 @@ class MCC_Admin {
 			'campaign_id' => sanitize_text_field( wp_unslash( $_POST['mcc_campaign_id'] ?? '' ) ),
 			'laposta_id'  => sanitize_text_field( wp_unslash( $_POST['mcc_laposta_id'] ?? '' ) ),
 			'provider'    => sanitize_key( $_POST['mcc_provider'] ?? '' ),
-			'draft_id'    => sanitize_key( $_POST['mcc_draft_id'] ?? '' ),
 		);
-		// phpcs:enable
-		$do = sanitize_key( $_POST['mcc_do'] ?? 'save' );
-
-		if ( 'clear' === $do ) {
-			MCC_Service::clear_draft( $uid );
-			$this->done( 'info', __( 'Cleared. Starting a new newsletter.', 'mc-composer' ) );
+		if ( isset( $_POST['mcc_send_date'], $_POST['mcc_send_time'] ) ) {
+			// Kept as typed when they make no sense: sending then stops with an error instead of going out right away.
+			$draft['send_date'] = sanitize_text_field( wp_unslash( $_POST['mcc_send_date'] ) );
+			$draft['send_time'] = substr( sanitize_text_field( wp_unslash( $_POST['mcc_send_time'] ) ), 0, 5 );
 		}
+		// phpcs:enable
 
-		MCC_Service::save_draft( $uid, $draft );
+		// Sent in the meantime, for example from another tab: never send it again, but keep what was typed since.
+		$was_sent = '' !== $id && MCC_Service::is_sent( $id );
+		if ( $was_sent && 'send' === $do ) {
+			$this->done( 'error', MCC_Service::already_sent()->get_error_message() );
+		}
+		$stored = '' !== $id ? MCC_Service::get_draft( $uid, $id ) : null;
+		$draft += $stored ? $stored : array( 'draft_id' => $id ) + MCC_Service::new_draft( $uid );
+		if ( $was_sent || '' === $id ) {
+			$draft = MCC_Service::as_new( $draft );
+		}
+		$id = $draft['draft_id'];
+		$ok = MCC_Service::save_draft( $uid, $draft );
+		if ( is_wp_error( $ok ) ) {
+			$this->done( 'error', $ok->get_error_message(), $stored ? $id : '' );
+		}
+		MCC_Service::open_draft( $uid, $id );
 
 		if ( 'save' === $do ) {
-			$this->done( 'success', __( 'Draft saved.', 'mc-composer' ) );
+			$this->done( 'success', $was_sent ? __( 'This newsletter was already sent or planned, so your text is saved as a new draft.', 'mc-composer' ) : __( 'Draft saved.', 'mc-composer' ), $id );
 		}
 
 		if ( 'preview' === $do ) {
 			set_transient( 'mcc_preview_' . $uid, MCC_Service::preview_html( $draft ), HOUR_IN_SECONDS );
-			wp_safe_redirect( admin_url( 'admin.php?page=mcc-compose&preview=1#mcc-preview' ) );
-			exit;
+			$this->back( $id, '&preview=1#mcc-preview' );
 		}
 
 		if ( ! in_array( $do, array( 'test', 'send' ), true ) ) {
-			$this->done( 'error', __( 'Unknown action.', 'mc-composer' ) );
+			$this->done( 'error', __( 'Unknown action.', 'mc-composer' ), $id );
 		}
 
 		// Subject and every item heading are required before a test or a real send.
 		$ok = MCC_Service::validate( $draft );
 		if ( is_wp_error( $ok ) ) {
-			$this->done( 'error', $ok->get_error_message() );
+			$this->done( 'error', $ok->get_error_message(), $id );
 		}
 
 		if ( 'test' === $do ) {
 			$emails = MCC_Service::parse_emails( $draft['test_emails'] );
 			$res    = MCC_Service::send_test( $uid, $draft, $emails );
 			if ( is_wp_error( $res ) ) {
-				$this->done( 'error', $res->get_error_message() );
+				$this->done( 'error', $res->get_error_message(), $id );
 			}
 			/* translators: 1: email addresses, 2: Mailchimp or Laposta */
 			$msg = sprintf( __( 'Test sent to %1$s with %2$s. It can take a minute to arrive.', 'mc-composer' ), esc_html( implode( ', ', $emails ) ), MCC_Service::PROVIDERS[ $res['provider'] ] );
 			foreach ( $res['warnings'] as $w ) {
 				$msg .= '<br>' . esc_html( $w );
 			}
-			$this->done( $res['warnings'] ? 'warning' : 'success', $msg );
+			$this->done( $res['warnings'] ? 'warning' : 'success', $msg, $id );
 		}
 
-		if ( '1' !== ( $_POST['mcc_confirm'] ?? '' ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
-			$this->done( 'warning', __( 'Sending was not confirmed, so nothing was sent.', 'mc-composer' ) );
+		// The pop-up said either "now" or a moment: do only what was confirmed there.
+		$confirm = '' === $draft['send_date'] . $draft['send_time'] ? 'now' : 'plan';
+		if ( $confirm !== ( $_POST['mcc_confirm'] ?? '' ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+			$this->done( 'warning', __( 'Sending was not confirmed, so nothing was sent.', 'mc-composer' ), $id );
 		}
 		$res = MCC_Service::send( $uid, $draft );
 		if ( is_wp_error( $res ) ) {
-			$this->done( 'error', $res->get_error_message() );
+			$this->done( 'error', $res->get_error_message(), $id );
+		}
+		if ( ! empty( $res['planned'] ) ) {
+			/* translators: %s: date and time */
+			$this->done( 'success', sprintf( __( 'Planned! Laposta will send your newsletter on %s. You can cancel it below until then.', 'mc-composer' ), esc_html( MCC_Service::format_time( $res['time'] ) ) ) );
 		}
 		/* translators: %s: Mailchimp or Laposta */
 		$this->done( 'success', sprintf( __( 'Sent! %s is delivering your newsletter now.', 'mc-composer' ), MCC_Service::PROVIDERS[ $res['provider'] ] ) );
 	}
 
-	private function done( $type, $msg ) {
+	/** Back to the Write page with a message. @param string $id The draft to show; '' = a new newsletter. */
+	private function done( $type, $msg, $id = '' ) {
 		set_transient( 'mcc_notice_' . get_current_user_id(), array( 'type' => $type, 'msg' => $msg ), 5 * MINUTE_IN_SECONDS );
-		wp_safe_redirect( admin_url( 'admin.php?page=mcc-compose' ) );
+		$this->back( $id );
+	}
+
+	private function back( $id, $extra = '' ) {
+		wp_safe_redirect( admin_url( 'admin.php?page=mcc-compose&draft=' . ( '' === $id ? 'new' : $id ) . $extra ) );
 		exit;
 	}
 }
