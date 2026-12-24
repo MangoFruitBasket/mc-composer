@@ -1,6 +1,6 @@
 <?php
 /**
- * Newsletter → Templates: add, edit, copy, delete and pick the default template.
+ * Velo Nieuwsbrief → Templates: add, edit, copy, delete and pick the default template.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

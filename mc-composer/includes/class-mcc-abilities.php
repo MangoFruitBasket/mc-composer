@@ -6,10 +6,10 @@
  * The MCP Adapter plugin turns these abilities into MCP tools, so an AI client that is
  * connected to this site can write the draft, add photos, pick a template, preview it
  * and send test emails. It works as the WordPress user it is connected with: the draft
- * it writes is one of that user's drafts on Newsletter → Write.
+ * it writes is one of that user's drafts on Velo Nieuwsbrief → Write.
  *
  * Sending to the whole audience is only possible when it is switched on in
- * Newsletter → Settings, and the assistant must repeat the exact subject to confirm.
+ * Velo Nieuwsbrief → Settings, and the assistant must repeat the exact subject to confirm.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -130,7 +130,7 @@ class MCC_Abilities {
 
 		wp_register_ability( self::NS . 'save-draft', array(
 			'label'               => __( 'Save newsletter draft', 'mc-composer' ),
-			'description'         => 'Changes a newsletter draft: the open one, or the one in draft_id. Set new_draft to true to start a separate draft and leave the others alone. Only the fields you pass change. items_mode "replace" (default) replaces all items, "append" adds the given items at the end. Every item needs a heading before a test or send. Nothing is sent. The draft is then in the draft list on Newsletter → Write in wp-admin.',
+			'description'         => 'Changes a newsletter draft: the open one, or the one in draft_id. Set new_draft to true to start a separate draft and leave the others alone. Only the fields you pass change. items_mode "replace" (default) replaces all items, "append" adds the given items at the end. Every item needs a heading before a test or send. Nothing is sent. The draft is then in the draft list on Velo Nieuwsbrief → Write in wp-admin.',
 			'category'            => self::CATEGORY,
 			'input_schema'        => array(
 				'type'       => 'object',
@@ -229,7 +229,7 @@ class MCC_Abilities {
 
 		wp_register_ability( self::NS . 'send-to-audience', array(
 			'label'               => __( 'Send newsletter to audience', 'mc-composer' ),
-			'description'         => 'Sends a draft (the open one, or the one in draft_id) to EVERYONE in the Mailchimp audience or Laposta list, depending on the draft\'s provider. Cannot be undone. The draft is removed from the list afterwards. A draft with send_at is planned in Laposta for that moment instead of sent right away (planned_for in the answer), and can be cancelled by a person on Newsletter → Write; tell the user which of the two will happen. Only works when "Allow AI assistants to send" is switched on in Newsletter → Settings. Only call this when the user explicitly asked to send now, and pass the exact subject as confirm_subject.',
+			'description'         => 'Sends a draft (the open one, or the one in draft_id) to EVERYONE in the Mailchimp audience or Laposta list, depending on the draft\'s provider. Cannot be undone. The draft is removed from the list afterwards. A draft with send_at is planned in Laposta for that moment instead of sent right away (planned_for in the answer), and can be cancelled by a person on Velo Nieuwsbrief → Write; tell the user which of the two will happen. Only works when "Allow AI assistants to send" is switched on in Velo Nieuwsbrief → Settings. Only call this when the user explicitly asked to send now, and pass the exact subject as confirm_subject.',
 			'category'            => self::CATEGORY,
 			'input_schema'        => array(
 				'type'       => 'object',
@@ -755,7 +755,7 @@ class MCC_Abilities {
 	public static function send_to_audience( $input = null ) {
 		$in = self::in( $input );
 		if ( '1' !== get_option( 'mcc_ai_can_send' ) ) {
-			return new WP_Error( 'mcc_ai_send_off', 'Sending to the audience by AI is switched off. A person has to press "Send to audience" on Newsletter → Write, or switch it on in Newsletter → Settings.' );
+			return new WP_Error( 'mcc_ai_send_off', 'Sending to the audience by AI is switched off. A person has to press "Send to audience" on Velo Nieuwsbrief → Write, or switch it on in Velo Nieuwsbrief → Settings.' );
 		}
 		$uid   = get_current_user_id();
 		$draft = self::pick_draft( $in );

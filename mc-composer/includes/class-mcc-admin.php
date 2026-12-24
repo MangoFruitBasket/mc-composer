@@ -1,6 +1,6 @@
 <?php
 /**
- * wp-admin screens: Newsletter → Write (compose + history) and Settings.
+ * wp-admin screens: Velo Nieuwsbrief → Write (compose + history) and Settings.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -24,7 +24,7 @@ class MCC_Admin {
 	 * ======================================================= */
 
 	public function menu() {
-		add_menu_page( __( 'Newsletter', 'mc-composer' ), __( 'Newsletter', 'mc-composer' ), self::CAP, 'mcc-compose', array( $this, 'page_compose' ), 'dashicons-email-alt', 26 );
+		add_menu_page( __( 'Velo Nieuwsbrief', 'mc-composer' ), __( 'Velo Nieuwsbrief', 'mc-composer' ), self::CAP, 'mcc-compose', array( $this, 'page_compose' ), 'dashicons-email-alt', 26 );
 		add_submenu_page( 'mcc-compose', __( 'Write newsletter', 'mc-composer' ), __( 'Write', 'mc-composer' ), self::CAP, 'mcc-compose', array( $this, 'page_compose' ) );
 		add_submenu_page( 'mcc-compose', __( 'Newsletter settings', 'mc-composer' ), __( 'Settings', 'mc-composer' ), self::CAP, 'mcc-settings', array( $this, 'page_settings' ) );
 	}

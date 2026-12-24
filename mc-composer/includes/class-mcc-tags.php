@@ -141,7 +141,7 @@ class MCC_Tags {
 		$name    = (string) get_option( 'mcc_laposta_from_name', get_bloginfo( 'name' ) );
 		$address = trim( (string) get_option( 'mcc_laposta_address', '' ) );
 		if ( '' === $address && preg_match( '/\*\|LIST:ADDRESS(LINE)?\|\*/', $html ) ) {
-			return new WP_Error( 'mcc_laposta_address', __( 'This template shows your postal address. Fill it in under Newsletter → Settings → Laposta first.', 'mc-composer' ) );
+			return new WP_Error( 'mcc_laposta_address', __( 'This template shows your postal address. Fill it in under Velo Nieuwsbrief → Settings → Laposta first.', 'mc-composer' ) );
 		}
 
 		$html = strtr( $html, array(
