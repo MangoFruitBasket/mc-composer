@@ -1,8 +1,8 @@
 <?php
 /**
- * Plugin Name:       Mailchimp Composer
+ * Plugin Name:       Velo Nieuwsbrief
  * Description:       Write newsletters in WordPress (text, images, file buttons) and send them through Mailchimp or Laposta using your own HTML templates.
- * Version:           0.11.0
+ * Version:           0.12.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * License:           GPL-2.0-or-later
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MCC_VERSION', '0.11.0' );
+define( 'MCC_VERSION', '0.12.0' );
 define( 'MCC_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MCC_URL', plugin_dir_url( __FILE__ ) );
 
@@ -23,6 +23,7 @@ require_once MCC_DIR . 'includes/class-mcc-laposta.php';
 require_once MCC_DIR . 'includes/class-mcc-builder.php';
 require_once MCC_DIR . 'includes/class-mcc-tags.php';
 require_once MCC_DIR . 'includes/class-mcc-send-guard.php';
+require_once MCC_DIR . 'includes/class-mcc-articles.php';
 require_once MCC_DIR . 'includes/class-mcc-admin.php';
 require_once MCC_DIR . 'includes/class-mcc-templates.php';
 require_once MCC_DIR . 'includes/class-mcc-service.php';

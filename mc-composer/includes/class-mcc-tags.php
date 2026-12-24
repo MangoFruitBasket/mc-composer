@@ -228,7 +228,7 @@ class MCC_Tags {
 		$query = wp_unslash( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification
 		$args  = self::video_args( $query['mcc_video'], $query );
 		if ( $args ) {
-			wp_redirect( add_query_arg( $args, 'https://www.youtube.com/watch' ), 302, 'MC Composer' ); // phpcs:ignore WordPress.Security.SafeRedirect
+			wp_redirect( add_query_arg( $args, 'https://www.youtube.com/watch' ), 302, 'Velo Nieuwsbrief' ); // phpcs:ignore WordPress.Security.SafeRedirect
 			exit;
 		}
 	}

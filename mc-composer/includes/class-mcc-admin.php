@@ -16,6 +16,7 @@ class MCC_Admin {
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'assets' ) );
 		add_action( 'admin_post_mcc_compose', array( $this, 'handle_compose' ) );
+		add_action( 'wp_ajax_mcc_articles', array( 'MCC_Articles', 'ajax' ) );
 	}
 
 	/* =========================================================
@@ -42,6 +43,14 @@ class MCC_Admin {
 				'pickImage'    => __( 'Choose a photo', 'mc-composer' ),
 				'pickFile'     => __( 'Choose a file for the button', 'mc-composer' ),
 				'useThis'      => __( 'Use this', 'mc-composer' ),
+				'ajaxUrl'      => admin_url( 'admin-ajax.php' ),
+				'articleNonce' => wp_create_nonce( 'mcc_articles' ),
+				'articleLabel' => 'Artikel lezen', // Goes into the newsletter, so not in the language of the admin screens.
+				'replaceItem'  => __( 'Replace the heading, photo, text and buttons of this item with this article?', 'mc-composer' ),
+				'loading'      => __( 'Loading…', 'mc-composer' ),
+				'noArticles'   => __( 'No published articles found.', 'mc-composer' ),
+				'articleError' => __( 'The articles could not be loaded. Reload the page and try again.', 'mc-composer' ),
+				'noPhoto'      => __( 'No header photo', 'mc-composer' ),
 				'confirmItem'  => __( 'Remove this item?', 'mc-composer' ),
 				'untitled'     => __( '(no heading yet)', 'mc-composer' ),
 				'confirmDraft' => __( 'Delete this draft? This cannot be undone.', 'mc-composer' ),
@@ -200,7 +209,7 @@ class MCC_Admin {
 			</form>
 			<p class="description"><?php
 				/* translators: %s: version number */
-				printf( esc_html__( 'Mailchimp Composer version %s', 'mc-composer' ), esc_html( MCC_VERSION ) );
+				printf( esc_html__( 'Velo Nieuwsbrief version %s', 'mc-composer' ), esc_html( MCC_VERSION ) );
 			?></p>
 		</div>
 		<?php
@@ -407,6 +416,7 @@ class MCC_Admin {
 			</form>
 
 			<?php $this->render_send_modal( $providers ); ?>
+			<?php $this->render_article_modal(); ?>
 
 			<?php if ( $preview ) : ?>
 				<h2 id="mcc-preview"><?php esc_html_e( 'Preview', 'mc-composer' ); ?></h2>
@@ -514,6 +524,7 @@ class MCC_Admin {
 				</span>
 			</div>
 			<div class="mcc-item-body">
+				<p><button type="button" class="button button-small mcc-pick-article"><span class="dashicons dashicons-admin-post"></span> <?php esc_html_e( 'Pick article', 'mc-composer' ); ?></button> <span class="mcc-hint"><?php esc_html_e( '(fills this item with an article from the website)', 'mc-composer' ); ?></span></p>
 				<p>
 					<label class="mcc-label"><?php esc_html_e( 'Heading', 'mc-composer' ); ?> <span class="mcc-required" aria-hidden="true">*</span></label>
 					<input type="text" class="widefat mcc-heading" aria-required="true" name="<?php echo esc_attr( $name ); ?>[heading]" value="<?php echo esc_attr( $it['heading'] ); ?>">
@@ -555,6 +566,24 @@ class MCC_Admin {
 			<input type="text" class="mcc-btn-url" name="<?php echo esc_attr( $name ); ?>[url]" value="<?php echo esc_attr( $b['url'] ?? '' ); ?>" placeholder="https://… or choose a file">
 			<button type="button" class="button mcc-pick-file" title="<?php esc_attr_e( 'Choose a file from the media library', 'mc-composer' ); ?>"><span class="dashicons dashicons-media-document"></span> <?php esc_html_e( 'File', 'mc-composer' ); ?></button>
 			<button type="button" class="button-link mcc-danger mcc-remove-button" title="<?php esc_attr_e( 'Remove button', 'mc-composer' ); ?>"><span class="dashicons dashicons-no-alt"></span></button>
+		</div>
+		<?php
+	}
+
+	/** The pop-up to pick a published article for an item. The script fills the list. */
+	private function render_article_modal() {
+		?>
+		<div id="mcc-articles" class="mcc-modal" hidden>
+			<div class="mcc-modal-box mcc-articles-box" role="dialog" aria-modal="true" aria-labelledby="mcc-articles-title">
+				<h2 id="mcc-articles-title"><?php esc_html_e( 'Pick article', 'mc-composer' ); ?></h2>
+				<input type="search" id="mcc-article-search" class="widefat" autocomplete="off" placeholder="<?php esc_attr_e( 'Search articles', 'mc-composer' ); ?>" aria-label="<?php esc_attr_e( 'Search articles', 'mc-composer' ); ?>">
+				<div class="mcc-articles-scroll">
+					<div id="mcc-article-list"></div>
+					<p id="mcc-article-status" class="mcc-hint" role="status"></p>
+					<button type="button" class="button" id="mcc-article-more" hidden><?php esc_html_e( 'Show older articles', 'mc-composer' ); ?></button>
+				</div>
+				<p class="mcc-modal-actions"><button type="button" class="button button-large mcc-modal-cancel"><?php esc_html_e( 'Cancel', 'mc-composer' ); ?></button></p>
+			</div>
 		</div>
 		<?php
 	}

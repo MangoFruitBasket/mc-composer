@@ -83,32 +83,35 @@ jQuery(function ($) {
 	}
 
 	// Photo.
+	function setPhoto($item, id, src) {
+		var $preview = $item.find('.mcc-photo-preview').empty();
+		if (id) { $preview.append($('<img alt="">').attr('src', src)); }
+		$item.find('.mcc-image-id').val(id);
+		$item.find('.mcc-remove-image').prop('hidden', !id);
+	}
 	$items.on('click', '.mcc-pick-image', function () {
 		var $item = $(this).closest('.mcc-item');
 		var frame = wp.media({ title: MCC.pickImage, button: { text: MCC.useThis }, library: { type: 'image' }, multiple: false });
 		frame.on('select', function () {
 			var a = frame.state().get('selection').first().toJSON();
 			var thumb = (a.sizes && (a.sizes.medium || a.sizes.large || a.sizes.full)) ? (a.sizes.medium || a.sizes.large || a.sizes.full).url : a.url;
-			$item.find('.mcc-image-id').val(a.id);
-			$item.find('.mcc-photo-preview').empty().append($('<img alt="">').attr('src', thumb));
-			$item.find('.mcc-remove-image').prop('hidden', false);
+			setPhoto($item, a.id, thumb);
 		});
 		frame.open();
 	});
 	$items.on('click', '.mcc-remove-image', function () {
-		var $item = $(this).closest('.mcc-item');
-		$item.find('.mcc-image-id').val('0');
-		$item.find('.mcc-photo-preview').empty();
-		$(this).prop('hidden', true);
+		setPhoto($(this).closest('.mcc-item'), 0);
 	});
 
 	// Buttons.
-	$items.on('click', '.mcc-add-button', function () {
-		var $item = $(this).closest('.mcc-item');
+	function addButton($item) {
 		var html = $('#tmpl-mcc-button').html().replace(/__ID__/g, $item.data('key')).replace(/__B__/g, uid());
 		var $row = $(html);
 		$item.find('.mcc-button-rows').append($row);
-		$row.find('.mcc-btn-label').trigger('focus');
+		return $row;
+	}
+	$items.on('click', '.mcc-add-button', function () {
+		addButton($(this).closest('.mcc-item')).find('.mcc-btn-label').trigger('focus');
 	});
 	$items.on('click', '.mcc-remove-button', function () {
 		$(this).closest('.mcc-button-row').remove();
@@ -142,6 +145,95 @@ jQuery(function ($) {
 			return ed && ed.isDirty();
 		}).length);
 	}
+
+	// Pick article: fills an item with a published article.
+	var $articles = $('#mcc-articles');
+	var $articleSearch = $('#mcc-article-search');
+	var $articleList = $('#mcc-article-list');
+	var $articleStatus = $('#mcc-article-status');
+	var $articleMore = $('#mcc-article-more');
+	var $articleItem = null; // the item that is being filled
+	var articlePage = 1;
+	var articleRequest = 0;  // only the answer to the last request counts
+	var articleTimer;
+
+	function loadArticles(page) {
+		var request = ++articleRequest;
+		articlePage = page;
+		if (page === 1) { $articleList.empty(); }
+		$articleMore.prop('hidden', true);
+		$articleStatus.text(MCC.loading);
+		$.post(MCC.ajaxUrl, { action: 'mcc_articles', _ajax_nonce: MCC.articleNonce, search: $articleSearch.val().trim(), page: page }).done(function (res) {
+			if (request !== articleRequest) { return; }
+			if (!res || !res.success) {
+				$articleStatus.text(MCC.articleError);
+				return;
+			}
+			res.data.articles.forEach(function (a) {
+				var $photo = $('<span class="mcc-article-photo">');
+				if (a.image) { $photo.append($('<img alt="">').attr('src', a.preview)); } else { $photo.text(MCC.noPhoto); }
+				$('<button type="button" class="mcc-article">').data('article', a).append(
+					$photo,
+					$('<span class="mcc-article-info">').append(
+						$('<strong>').text(a.title || MCC.untitled),
+						$('<span class="mcc-hint">').text(a.date),
+						$('<span class="mcc-article-intro">').text(a.intro)
+					)
+				).appendTo($articleList);
+			});
+			$articleStatus.text($articleList.children().length ? '' : MCC.noArticles);
+			$articleMore.prop('hidden', !res.data.more);
+		}).fail(function () {
+			if (request === articleRequest) { $articleStatus.text(MCC.articleError); }
+		});
+	}
+	function closeArticles() {
+		clearTimeout(articleTimer);
+		articleRequest++;
+		$articles.prop('hidden', true);
+		$articleItem.find('.mcc-pick-article').trigger('focus');
+	}
+	function itemText($item) {
+		var ed = window.tinymce && window.tinymce.get(textId($item));
+		return ed && !ed.isHidden() ? ed.getContent() : $item.find('.mcc-text').val();
+	}
+	function itemFilled($item) {
+		return !!($item.find('.mcc-heading').val().trim() || itemText($item).trim() || +$item.find('.mcc-image-id').val() ||
+			$item.find('.mcc-button-row input').filter(function () { return this.value.trim(); }).length);
+	}
+	function fillItem($item, a) {
+		var html = a.intro ? $('<div>').append($('<p>').text(a.intro)).html() : '';
+		var ed = window.tinymce && window.tinymce.get(textId($item));
+		$item.find('.mcc-heading').val(a.title).trigger('input');
+		setPhoto($item, a.image, a.preview);
+		if (ed && !ed.isHidden()) { ed.setContent(html); } else { $item.find('.mcc-text').val(html); }
+		$item.find('.mcc-button-rows').empty();
+		var $row = addButton($item);
+		$row.find('.mcc-btn-label').val(MCC.articleLabel);
+		$row.find('.mcc-btn-url').val(a.url);
+		changed = true;
+	}
+	$items.on('click', '.mcc-pick-article', function () {
+		$articleItem = $(this).closest('.mcc-item');
+		$articleSearch.val('');
+		$articles.prop('hidden', false);
+		$articleSearch.trigger('focus');
+		loadArticles(1);
+	});
+	$articleSearch.on('input', function () {
+		clearTimeout(articleTimer);
+		articleTimer = setTimeout(function () { loadArticles(1); }, 300);
+	});
+	$articleMore.on('click', function () { loadArticles(articlePage + 1); });
+	$articleList.on('click', '.mcc-article', function () {
+		if (itemFilled($articleItem) && !window.confirm(MCC.replaceItem)) { return; }
+		fillItem($articleItem, $(this).data('article'));
+		closeArticles();
+	});
+	$articles.on('click', function (e) {
+		if (e.target === this || $(e.target).is('.mcc-modal-cancel')) { closeArticles(); }
+	});
+	$(document).on('keydown', function (e) { if (e.key === 'Escape' && !$articles.prop('hidden')) { closeArticles(); } });
 
 	// Drafts: picking one opens it.
 	var $open = $('#mcc_open');
