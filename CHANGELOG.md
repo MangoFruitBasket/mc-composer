@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0
+- The plugin is now called Velo Nieuwsbrief, also in the admin menu. Drafts, templates, settings and updates carry on as before.
+- Pick article: a button on every item on the Write page. Choose a published article from the list (newest first, with search) and the item gets its title, header photo, a suggested intro and an "Artikel lezen" button with the link. You can change all of it afterwards.
+- The intro is the article's own excerpt, or else its first sentences.
+
 ## 0.11.0
 - Keep several drafts. Pick one from the menu at the top of the Write page; it opens with its text, photos, template, service and test addresses. Your current draft is kept.
 - A draft is listed by its subject, so the subject is required to save a draft or see a preview.

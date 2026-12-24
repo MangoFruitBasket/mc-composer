@@ -1,4 +1,4 @@
-# Mailchimp Composer
+# Velo Nieuwsbrief
 
 WordPress plugin for writing newsletters and sending them through Mailchimp or Laposta.
 

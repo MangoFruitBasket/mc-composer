@@ -141,7 +141,7 @@ class MCC_Tags {
 		$name    = (string) get_option( 'mcc_laposta_from_name', get_bloginfo( 'name' ) );
 		$address = trim( (string) get_option( 'mcc_laposta_address', '' ) );
 		if ( '' === $address && preg_match( '/\*\|LIST:ADDRESS(LINE)?\|\*/', $html ) ) {
-			return new WP_Error( 'mcc_laposta_address', __( 'This template shows your postal address. Fill it in under Newsletter → Settings → Laposta first.', 'mc-composer' ) );
+			return new WP_Error( 'mcc_laposta_address', __( 'This template shows your postal address. Fill it in under Velo Nieuwsbrief → Settings → Laposta first.', 'mc-composer' ) );
 		}
 
 		$html = strtr( $html, array(
@@ -228,7 +228,7 @@ class MCC_Tags {
 		$query = wp_unslash( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification
 		$args  = self::video_args( $query['mcc_video'], $query );
 		if ( $args ) {
-			wp_redirect( add_query_arg( $args, 'https://www.youtube.com/watch' ), 302, 'MC Composer' ); // phpcs:ignore WordPress.Security.SafeRedirect
+			wp_redirect( add_query_arg( $args, 'https://www.youtube.com/watch' ), 302, 'Velo Nieuwsbrief' ); // phpcs:ignore WordPress.Security.SafeRedirect
 			exit;
 		}
 	}
