@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.13.0
+- AI abilities: delete-draft deletes one draft without sending it, so an assistant can remove its own test drafts. It needs the draft_id, so the open draft is never deleted by accident.
+
 ## 0.12.0
 - The plugin is now called Velo Nieuwsbrief, also in the admin menu. Drafts, templates, settings and updates carry on as before.
 - Pick article: a button on every item on the Write page. Choose a published article from the list (newest first, with search) and the item gets its title, header photo, a suggested intro and an "Artikel lezen" button with the link. You can change all of it afterwards.

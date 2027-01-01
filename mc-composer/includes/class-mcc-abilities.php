@@ -154,6 +154,21 @@ class MCC_Abilities {
 			'meta'                => self::meta( false, false, true ),
 		) );
 
+		wp_register_ability( self::NS . 'delete-draft', array(
+			'label'               => __( 'Delete newsletter draft', 'mc-composer' ),
+			'description'         => 'Deletes one draft without sending it. This cannot be undone. draft_id is required (from get-overview), so the open draft is never deleted by leaving it out. Planned and sent newsletters are not drafts and are not touched. Only call this when the user asked to delete that draft, or to clean up a test draft you made yourself.',
+			'category'            => self::CATEGORY,
+			'input_schema'        => array(
+				'type'       => 'object',
+				'properties' => array( 'draft_id' => array( 'type' => 'string', 'description' => 'The draft to delete, as listed by get-overview.' ) ),
+				'required'   => array( 'draft_id' ),
+			),
+			'output_schema'       => self::obj(),
+			'execute_callback'    => array( __CLASS__, 'delete_draft' ),
+			'permission_callback' => $perm,
+			'meta'                => self::meta( false, true, true ),
+		) );
+
 		wp_register_ability( self::NS . 'find-media', array(
 			'label'               => __( 'Find photos and files', 'mc-composer' ),
 			'description'         => 'Searches the WordPress media library. Returns attachment IDs (use them as an item\'s image) and URLs (use them as a button link to a file). Newest first.',
@@ -598,6 +613,23 @@ class MCC_Abilities {
 		$out          = self::draft_out( $draft );
 		$out['saved'] = true;
 		return $out;
+	}
+
+	public static function delete_draft( $input = null ) {
+		$in = self::in( $input );
+		// An empty id would pick the open draft, so it is refused here.
+		if ( '' === sanitize_key( (string) ( $in['draft_id'] ?? '' ) ) ) {
+			return new WP_Error( 'mcc_draft', 'draft_id is required. get-overview lists the drafts.' );
+		}
+		$draft = self::pick_draft( $in );
+		if ( is_wp_error( $draft ) ) {
+			return $draft;
+		}
+		MCC_Service::delete_draft( get_current_user_id(), $draft['draft_id'] );
+		return array(
+			'deleted' => $draft['draft_id'],
+			'subject' => $draft['subject'],
+		);
 	}
 
 	public static function find_media( $input = null ) {
