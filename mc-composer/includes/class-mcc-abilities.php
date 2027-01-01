@@ -264,7 +264,7 @@ class MCC_Abilities {
 
 		wp_register_ability( self::NS . 'list-templates', array(
 			'label'               => __( 'List newsletter templates', 'mc-composer' ),
-			'description'         => 'All templates: id, name, whether it is built in (read-only), the default, and whether it is standalone (a complete email with fixed text and no {{content}} placeholder, so the draft items are not used).',
+			'description'         => 'All templates: id, name, when and by whom it was last edited (empty if unknown or built in; "ai" = through an assistant), whether it is built in (read-only), the default, and whether it is standalone (a complete email with fixed text and no {{content}} placeholder, so the draft items are not used).',
 			'category'            => self::CATEGORY,
 			'output_schema'       => self::obj(),
 			'execute_callback'    => array( __CLASS__, 'list_templates' ),
@@ -368,6 +368,8 @@ class MCC_Abilities {
 				'id'       => (string) $id,
 				'name'     => $t['name'],
 				'built_in'   => (bool) $t['builtin'],
+				'last_edited'    => $t['edited'] ? wp_date( 'Y-m-d H:i', $t['edited'] ) : '',
+				'last_edited_by' => $t['edited_by'],
 				'default'    => $id === $default,
 				'standalone' => mcc_template_is_standalone( $id ),
 			);

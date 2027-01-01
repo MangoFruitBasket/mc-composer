@@ -78,7 +78,7 @@ class MCC_Templates_Page {
 		<p class="mcc-hint"><?php esc_html_e( 'The default template is pre-selected when you write a newsletter. You can pick another one per newsletter.', 'mc-composer' ); ?></p>
 
 		<table class="widefat striped mcc-templates">
-			<thead><tr><th><?php esc_html_e( 'Name', 'mc-composer' ); ?></th><th><?php esc_html_e( 'Actions', 'mc-composer' ); ?></th></tr></thead>
+			<thead><tr><th><?php esc_html_e( 'Name', 'mc-composer' ); ?></th><th><?php esc_html_e( 'Last edited', 'mc-composer' ); ?></th><th><?php esc_html_e( 'Actions', 'mc-composer' ); ?></th></tr></thead>
 			<tbody>
 			<?php foreach ( $all as $id => $t ) : ?>
 				<tr>
@@ -87,6 +87,7 @@ class MCC_Templates_Page {
 						<?php if ( $id === $default ) : ?><span class="mcc-badge"><?php esc_html_e( 'Default', 'mc-composer' ); ?></span><?php endif; ?>
 						<?php if ( $t['builtin'] ) : ?><span class="mcc-hint">&nbsp;<?php esc_html_e( '(read-only, make a copy to change it)', 'mc-composer' ); ?></span><?php endif; ?>
 					</td>
+					<td><?php echo esc_html( $t['builtin'] ? '—' : mcc_template_edited_label( $t ) ); ?></td>
 					<td class="mcc-actions">
 						<a href="<?php echo esc_url( $this->url( array( 'edit' => $id ) ) ); ?>"><?php echo $t['builtin'] ? esc_html__( 'View', 'mc-composer' ) : esc_html__( 'Edit', 'mc-composer' ); ?></a>
 						| <a href="<?php echo esc_url( $this->url( array( 'copy' => $id ) ) ); ?>"><?php esc_html_e( 'Copy', 'mc-composer' ); ?></a>
@@ -130,6 +131,9 @@ class MCC_Templates_Page {
 		?>
 		<h1><?php echo $ro ? esc_html__( 'View template', 'mc-composer' ) : ( $id ? esc_html__( 'Edit template', 'mc-composer' ) : esc_html__( 'New template', 'mc-composer' ) ); ?></h1>
 		<p><a href="<?php echo esc_url( $this->url() ); ?>">&larr; <?php esc_html_e( 'All templates', 'mc-composer' ); ?></a></p>
+		<?php if ( $id && ! $ro ) : ?>
+			<p class="mcc-hint"><?php esc_html_e( 'Last edited:', 'mc-composer' ); ?> <?php echo esc_html( mcc_template_edited_label( $all[ $id ] ) ); ?></p>
+		<?php endif; ?>
 
 		<?php if ( $ro ) : ?>
 			<div class="notice notice-info inline"><p>
@@ -213,7 +217,7 @@ class MCC_Templates_Page {
 				if ( ! $id || ! isset( $templates[ $id ] ) ) {
 					$id = 't' . strtolower( wp_generate_password( 8, false, false ) );
 				}
-				$templates[ $id ] = array( 'name' => $name, 'html' => $html );
+				$templates[ $id ] = mcc_template_entry( $templates[ $id ] ?? null, $name, $html );
 				update_option( 'mcc_templates', $templates, false );
 				if ( ! empty( $_POST['make_default'] ) ) {
 					update_option( 'mcc_default_template', $id );
