@@ -73,3 +73,25 @@
 .mcc-article-info strong, .mcc-article-info span { display: block; }
 .mcc-article-info .mcc-article-intro { margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 #mcc-article-more[hidden] { display: none; }
+/* Emoji picker */
+.mcc-subject-row { display: flex; gap: 6px; position: relative; }
+.mcc-subject-row .mcc-subject { flex: 1; min-width: 0; }
+.mcc-wrap .mcc-emoji-toggle { font-size: 20px; line-height: 1; min-width: 44px; }
+.mcc-emoji { position: absolute; top: 100%; right: 0; z-index: 1000; width: 340px; max-width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px; background: #fff; border: 1px solid #c3c4c7; border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.18); font-weight: normal; }
+.mcc-emoji[hidden] { display: none; }
+.mcc-emoji input[type=search] { width: 100%; }
+.mcc-emoji-status { display: block; color: #646970; font-size: 12px; }
+.mcc-emoji-list { display: block; height: 260px; overflow-y: auto; margin-top: 6px; }
+.mcc-emoji-title { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; color: #646970; margin: 8px 0 4px; }
+.mcc-emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); }
+.mcc-emoji-grid button { font-size: 22px; line-height: 36px; padding: 0; background: none; border: 0; border-radius: 4px; cursor: pointer; }
+.mcc-emoji-grid button:hover, .mcc-emoji-grid button:focus { background: #f0f0f1; }
+/* Template preview */
+.mcc-thumb { display: block; position: relative; width: 100%; max-width: 300px; height: 280px; overflow: hidden; padding: 0; border: 1px solid #c3c4c7; background: #fff; cursor: zoom-in; }
+.mcc-thumb:disabled { cursor: default; }
+.mcc-thumb:hover:enabled, .mcc-thumb:focus { border-color: #2271b1; box-shadow: 0 0 0 1px #2271b1; }
+.mcc-thumb iframe { position: absolute; top: 0; left: 0; width: 640px; border: 0; transform-origin: 0 0; pointer-events: none; }
+.mcc-thumb-status { position: absolute; left: 0; right: 0; top: 45%; color: #646970; font-size: 12px; }
+.mcc-tpl-box { max-width: 760px; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
+.mcc-tpl-box h2 { margin-bottom: 10px; }
+.mcc-tpl-box iframe { flex: 1; min-height: 0; width: 100%; border: 1px solid #c3c4c7; }

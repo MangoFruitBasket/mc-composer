@@ -17,6 +17,7 @@ class MCC_Admin {
 		add_action( 'admin_enqueue_scripts', array( $this, 'assets' ) );
 		add_action( 'admin_post_mcc_compose', array( $this, 'handle_compose' ) );
 		add_action( 'wp_ajax_mcc_articles', array( 'MCC_Articles', 'ajax' ) );
+		add_action( 'wp_ajax_mcc_template_preview', array( $this, 'ajax_template_preview' ) );
 	}
 
 	/* =========================================================
@@ -45,6 +46,24 @@ class MCC_Admin {
 				'useThis'      => __( 'Use this', 'mc-composer' ),
 				'ajaxUrl'      => admin_url( 'admin-ajax.php' ),
 				'articleNonce' => wp_create_nonce( 'mcc_articles' ),
+				'previewNonce' => wp_create_nonce( 'mcc_template_preview' ),
+				'previewError' => __( 'The preview could not be loaded.', 'mc-composer' ),
+				'emojiUrl'     => MCC_URL . 'assets/emoji.json?ver=' . MCC_VERSION,
+				'emojiGroups'  => array(
+					__( 'Smileys', 'mc-composer' ),
+					__( 'People', 'mc-composer' ),
+					__( 'Animals and nature', 'mc-composer' ),
+					__( 'Food and drink', 'mc-composer' ),
+					__( 'Travel and places', 'mc-composer' ),
+					__( 'Activities', 'mc-composer' ),
+					__( 'Objects', 'mc-composer' ),
+					__( 'Symbols', 'mc-composer' ),
+					__( 'Flags', 'mc-composer' ),
+				),
+				'emojiRecent'  => __( 'Recently used', 'mc-composer' ),
+				'emojiResults' => __( 'Search results', 'mc-composer' ),
+				'emojiNone'    => __( 'No emoji found.', 'mc-composer' ),
+				'emojiError'   => __( 'The emoji could not be loaded. Close this and try again.', 'mc-composer' ),
 				'articleLabel' => 'Artikel lezen', // Goes into the newsletter, so not in the language of the admin screens.
 				'replaceItem'  => __( 'Replace the heading, photo, text and buttons of this item with this article?', 'mc-composer' ),
 				'loading'      => __( 'Loading…', 'mc-composer' ),
@@ -70,6 +89,39 @@ class MCC_Admin {
 				'needTitles'   => __( 'Fill in all title fields first. The empty ones are marked in red.', 'mc-composer' ),
 			) );
 		}
+	}
+
+	/* =========================================================
+	 * Template preview
+	 * ======================================================= */
+
+	/** The chosen template with some example content, so its look shows without saving anything. */
+	public function ajax_template_preview() {
+		check_ajax_referer( 'mcc_template_preview' );
+		if ( ! current_user_can( self::CAP ) ) {
+			wp_send_json_error( null, 403 );
+		}
+		$id = sanitize_key( $_POST['template'] ?? '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+		if ( ! isset( mcc_get_templates()[ $id ] ) ) {
+			wp_send_json_error( null, 404 );
+		}
+		$items = array(
+			array(
+				'heading' => __( 'Example heading', 'mc-composer' ),
+				'text'    => __( 'This is example text, to show what an item looks like in this template. Your own headings, photos and text appear here in the newsletter.', 'mc-composer' ),
+				'buttons' => array( array( 'label' => __( 'Example button', 'mc-composer' ), 'url' => home_url( '/' ) ) ),
+			),
+		);
+		$html = ( new MCC_Builder( null, false ) )->build( __( 'Example subject', 'mc-composer' ), '', MCC_Builder::items_to_html( $items ), mcc_get_template( $id ) );
+		if ( is_wp_error( $html ) ) {
+			wp_send_json_error();
+		}
+		// A few tags that would otherwise show as code in the preview.
+		$html = preg_replace_callback( '/\*\|DATE:([^|]*)\|\*/', function ( $m ) {
+			return esc_html( wp_date( $m[1] ) );
+		}, MCC_Tags::fill_feeds( $html, false ) );
+		$html = strtr( $html, array( '*|CURRENT_YEAR|*' => wp_date( 'Y' ), '*|REWARDS|*' => '' ) );
+		wp_send_json_success( array( 'html' => $html ) );
 	}
 
 	/* =========================================================
@@ -359,7 +411,15 @@ class MCC_Admin {
 					<div class="mcc-main">
 						<p>
 							<label for="mcc_subject" class="mcc-label"><?php esc_html_e( 'Subject', 'mc-composer' ); ?> <span class="mcc-required" aria-hidden="true">*</span></label>
-							<input type="text" id="mcc_subject" name="mcc_subject" class="widefat mcc-subject" maxlength="150" value="<?php echo esc_attr( $draft['subject'] ); ?>" pattern=".*\S.*" title="<?php esc_attr_e( 'The subject is also the name of the draft.', 'mc-composer' ); ?>" required>
+							<span class="mcc-subject-row">
+								<input type="text" id="mcc_subject" name="mcc_subject" class="widefat mcc-subject" maxlength="150" value="<?php echo esc_attr( $draft['subject'] ); ?>" pattern=".*\S.*" title="<?php esc_attr_e( 'The subject is also the name of the draft.', 'mc-composer' ); ?>" required>
+								<button type="button" class="button mcc-emoji-toggle" aria-expanded="false" aria-controls="mcc-emoji" aria-label="<?php esc_attr_e( 'Add an emoji to the subject', 'mc-composer' ); ?>" title="<?php esc_attr_e( 'Add an emoji', 'mc-composer' ); ?>">&#128578;</button>
+								<span id="mcc-emoji" class="mcc-emoji" hidden>
+									<input type="search" id="mcc-emoji-search" autocomplete="off" placeholder="<?php esc_attr_e( 'Search emoji…', 'mc-composer' ); ?>" aria-label="<?php esc_attr_e( 'Search emoji', 'mc-composer' ); ?>">
+									<span class="mcc-emoji-status" role="status"></span>
+									<span class="mcc-emoji-list"></span>
+								</span>
+							</span>
 						</p>
 						<p>
 							<label for="mcc_preheader" class="mcc-label"><?php esc_html_e( 'Preview text', 'mc-composer' ); ?> <span class="mcc-hint"><?php esc_html_e( '(shown after the subject in the inbox)', 'mc-composer' ); ?></span></label>
@@ -393,6 +453,15 @@ class MCC_Admin {
 							<p class="mcc-hint"><a href="<?php echo esc_url( admin_url( 'admin.php?page=mcc-templates' ) ); ?>"><?php esc_html_e( 'Manage templates', 'mc-composer' ); ?></a></p>
 						</div>
 
+						<div class="mcc-box" id="mcc-tpl-preview">
+							<h2><?php esc_html_e( 'Template preview', 'mc-composer' ); ?></h2>
+							<button type="button" class="mcc-thumb" aria-label="<?php esc_attr_e( 'Enlarge the template preview', 'mc-composer' ); ?>" disabled>
+								<iframe sandbox="" tabindex="-1" aria-hidden="true" scrolling="no"></iframe>
+								<span class="mcc-thumb-status"><?php esc_html_e( 'Loading…', 'mc-composer' ); ?></span>
+							</button>
+							<p class="mcc-hint"><?php esc_html_e( 'With example content. Click to enlarge.', 'mc-composer' ); ?></p>
+						</div>
+
 						<?php $this->render_provider_choice( $draft, $providers ); ?>
 
 						<div class="mcc-box">
@@ -416,6 +485,13 @@ class MCC_Admin {
 			</form>
 
 			<?php $this->render_send_modal( $providers ); ?>
+			<div id="mcc-tpl-modal" class="mcc-modal" hidden>
+				<div class="mcc-modal-box mcc-tpl-box" role="dialog" aria-modal="true" aria-labelledby="mcc-tpl-title">
+					<h2 id="mcc-tpl-title"></h2>
+					<iframe sandbox="" title="<?php esc_attr_e( 'Template preview', 'mc-composer' ); ?>"></iframe>
+					<p class="mcc-modal-actions"><button type="button" class="button mcc-modal-cancel"><?php esc_html_e( 'Close', 'mc-composer' ); ?></button></p>
+				</div>
+			</div>
 			<?php $this->render_article_modal(); ?>
 
 			<?php if ( $preview ) : ?>

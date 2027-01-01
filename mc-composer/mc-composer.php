@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Velo Nieuwsbrief
  * Description:       Write newsletters in WordPress (text, images, file buttons) and send them through Mailchimp or Laposta using your own HTML templates.
- * Version:           0.13.0
+ * Version:           0.14.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * License:           GPL-2.0-or-later
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MCC_VERSION', '0.13.0' );
+define( 'MCC_VERSION', '0.14.0' );
 define( 'MCC_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MCC_URL', plugin_dir_url( __FILE__ ) );
 
@@ -89,6 +89,8 @@ function mcc_get_templates() {
 			'name'    => $b['name'],
 			'html'    => null,
 			'builtin' => true,
+			'edited'  => 0,
+			'edited_by' => '',
 		);
 	}
 	foreach ( (array) get_option( 'mcc_templates', array() ) as $id => $t ) {
@@ -97,6 +99,8 @@ function mcc_get_templates() {
 				'name'    => $t['name'],
 				'html'    => $t['html'],
 				'builtin' => false,
+				'edited'  => (int) ( $t['edited'] ?? 0 ),
+				'edited_by' => (string) ( $t['edited_by'] ?? '' ),
 			);
 		}
 	}
@@ -121,6 +125,43 @@ function mcc_get_template( $id = null ) {
 		$id = mcc_default_template_id();
 	}
 	return $all[ $id ]['builtin'] ? mcc_builtin_template( $id ) : $all[ $id ]['html'];
+}
+
+/**
+ * The array stored for one of your own templates. The moment and the editor change only when the
+ * name or the HTML does, so saving just to pick the default is not an edit.
+ *
+ * @param array|null $old The stored template, or null for a new one.
+ * @param string     $via 'ai' for an assistant, else the user's name is kept.
+ */
+function mcc_template_entry( $old, $name, $html, $via = '' ) {
+	$same = function ( $a, $b ) {
+		// A textarea sends CRLF line ends.
+		return str_replace( "\r\n", "\n", (string) $a ) === str_replace( "\r\n", "\n", (string) $b );
+	};
+	if ( $old && $same( $old['name'] ?? '', $name ) && $same( $old['html'] ?? '', $html ) ) {
+		return array( 'name' => $name, 'html' => $html ) + $old;
+	}
+	return array(
+		'name'      => $name,
+		'html'      => $html,
+		'edited'    => time(),
+		'edited_by' => 'ai' === $via ? 'ai' : wp_get_current_user()->display_name,
+	);
+}
+
+/** When a template was last edited and by whom, for the screens. '' = built in. */
+function mcc_template_edited_label( array $t ) {
+	if ( $t['builtin'] ) {
+		return '';
+	}
+	if ( ! $t['edited'] ) {
+		return __( 'Not recorded yet', 'mc-composer' );
+	}
+	$who = 'ai' === $t['edited_by'] ? __( 'AI assistant', 'mc-composer' ) : $t['edited_by'];
+	$at  = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $t['edited'] );
+	/* translators: 1: date and time, 2: who made the edit */
+	return '' === $who ? $at : sprintf( __( '%1$s by %2$s', 'mc-composer' ), $at, $who );
 }
 
 /**
@@ -154,7 +195,7 @@ function mcc_save_template( $id, $name, $html, $make_default = false ) {
 	if ( ! $id ) {
 		$id = 't' . strtolower( wp_generate_password( 8, false, false ) );
 	}
-	$templates[ $id ] = array( 'name' => $name, 'html' => $html );
+	$templates[ $id ] = mcc_template_entry( $templates[ $id ] ?? null, $name, $html, 'ai' );
 	update_option( 'mcc_templates', $templates, false );
 	if ( $make_default ) {
 		update_option( 'mcc_default_template', $id );

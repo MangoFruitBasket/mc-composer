@@ -345,6 +345,148 @@ jQuery(function ($) {
 		});
 	}
 
+	// Emoji picker: puts the emoji where the cursor is in the subject.
+	var $subjectField = $('#mcc_subject');
+	var subjectField = $subjectField[0];
+	var $emoji = $('#mcc-emoji');
+	var $emojiToggle = $('.mcc-emoji-toggle');
+	var $emojiSearch = $('#mcc-emoji-search');
+	var $emojiList = $emoji.find('.mcc-emoji-list');
+	var $emojiStatus = $emoji.find('.mcc-emoji-status');
+	var emojis = null; // [character, search words, group]
+	var caretKnown = false; // before the first visit to the field the cursor is "at the start"
+	var RECENT = 'mcc_recent_emoji';
+	$subjectField.on('focus', function () { caretKnown = true; });
+
+	function recentEmoji() {
+		try {
+			var list = JSON.parse(window.localStorage.getItem(RECENT) || '[]');
+			return Array.isArray(list) ? list.filter(function (c) { return typeof c === 'string'; }) : [];
+		} catch (e) { return []; }
+	}
+	function keepRecent(c) {
+		var list = [c].concat(recentEmoji().filter(function (x) { return x !== c; })).slice(0, 16);
+		try { window.localStorage.setItem(RECENT, JSON.stringify(list)); } catch (e) { /* storage off: no history */ }
+	}
+	function emojiSection(title, list) {
+		if (!list.length) { return; }
+		var $grid = $('<span class="mcc-emoji-grid">');
+		list.forEach(function (e) {
+			$('<button type="button">').text(e[0]).attr({ title: e[1].split('|')[0], 'aria-label': e[1].split('|')[0] }).appendTo($grid);
+		});
+		$emojiList.append($('<span class="mcc-emoji-title">').text(title), $grid);
+	}
+	function plain(s) { return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+	function showEmoji() {
+		if (!emojis) { return; }
+		var words = plain($emojiSearch.val()).split(/\s+/).filter(Boolean);
+		$emojiList.empty().scrollTop(0);
+		$emojiStatus.text('');
+		if (words.length) {
+			// Every typed word must be the start of a word in the names or keywords.
+			var found = emojis.filter(function (e) {
+				return words.every(function (w) { return e.search.indexOf(' ' + w) !== -1; });
+			}).slice(0, 200);
+			emojiSection(MCC.emojiResults, found);
+			if (!found.length) { $emojiStatus.text(MCC.emojiNone); }
+			return;
+		}
+		var byChar = {};
+		emojis.forEach(function (e) { byChar[e[0]] = e; });
+		emojiSection(MCC.emojiRecent, recentEmoji().map(function (c) { return byChar[c]; }).filter(Boolean));
+		MCC.emojiGroups.forEach(function (title, g) {
+			emojiSection(title, emojis.filter(function (e) { return e[2] === g; }));
+		});
+	}
+	function loadEmoji() {
+		if (emojis) { showEmoji(); return; }
+		$emojiStatus.text(MCC.loading);
+		$.getJSON(MCC.emojiUrl).done(function (data) {
+			data.forEach(function (e) { e.search = ' ' + plain(e[1]).replace(/[^a-z0-9+]+/g, ' '); });
+			emojis = data;
+			showEmoji();
+		}).fail(function () { $emojiStatus.text(MCC.emojiError); });
+	}
+	function closeEmoji() {
+		$emoji.prop('hidden', true);
+		$emojiToggle.attr('aria-expanded', 'false');
+	}
+	function insertEmoji(c) {
+		var v = subjectField.value;
+		var start = caretKnown ? subjectField.selectionStart : v.length;
+		var end = caretKnown ? subjectField.selectionEnd : v.length;
+		if (v.length - (end - start) + c.length > subjectField.maxLength) { return; }
+		subjectField.value = v.slice(0, start) + c + v.slice(end);
+		closeEmoji();
+		subjectField.focus();
+		subjectField.setSelectionRange(start + c.length, start + c.length);
+		keepRecent(c);
+		$subjectField.trigger('input');
+	}
+	$emojiToggle.on('click', function () {
+		if (!$emoji.prop('hidden')) { closeEmoji(); return; }
+		$emoji.prop('hidden', false);
+		$emojiToggle.attr('aria-expanded', 'true');
+		$emojiSearch.val('').trigger('focus');
+		loadEmoji();
+	});
+	// Searching is not a change to the newsletter.
+	$emoji.on('input change', function (e) { e.stopPropagation(); });
+	$emojiSearch.on('input', showEmoji);
+	$emojiSearch.on('keydown', function (e) {
+		if (e.key !== 'Enter') { return; }
+		e.preventDefault(); // Enter would submit the newsletter form
+		if ($emojiSearch.val().trim()) { $emojiList.find('button').first().trigger('click'); }
+	});
+	$emojiList.on('click', 'button', function () { insertEmoji($(this).text()); });
+	$(document).on('click', function (e) {
+		if (!$emoji.prop('hidden') && !$(e.target).closest('.mcc-subject-row').length) { closeEmoji(); }
+	});
+	$(document).on('keydown', function (e) {
+		if (e.key === 'Escape' && !$emoji.prop('hidden')) { closeEmoji(); $emojiToggle.trigger('focus'); }
+	});
+
+	// Template preview: a small picture next to the selector, larger in a pop-up.
+	var $thumb = $('#mcc-tpl-preview .mcc-thumb');
+	var $tplModal = $('#mcc-tpl-modal');
+	var previews = {};
+	function scaleThumb() { // the email is laid out at 640px wide and shrunk to fit the box
+		var s = $thumb.width() / 640;
+		$thumb.find('iframe').css({ transform: 'scale(' + s + ')', height: ($thumb.height() / s) + 'px' });
+	}
+	function showTemplate() {
+		var id = $('#mcc_template').val();
+		var $status = $thumb.find('.mcc-thumb-status');
+		function show(html) {
+			if (id !== $('#mcc_template').val()) { return; }
+			$thumb.find('iframe').attr('srcdoc', html);
+			$thumb.prop('disabled', false);
+			$status.text('');
+		}
+		if (previews[id]) { show(previews[id]); return; }
+		$thumb.prop('disabled', true).find('iframe').removeAttr('srcdoc');
+		$status.text(MCC.loading);
+		function failed() { if (id === $('#mcc_template').val()) { $status.text(MCC.previewError); } }
+		$.post(MCC.ajaxUrl, { action: 'mcc_template_preview', _ajax_nonce: MCC.previewNonce, template: id }).done(function (res) {
+			if (!res || !res.success) { failed(); return; }
+			previews[id] = res.data.html;
+			show(previews[id]);
+		}).fail(failed);
+	}
+	$('#mcc_template').on('change', showTemplate);
+	$(window).on('resize', scaleThumb);
+	scaleThumb();
+	showTemplate();
+	function closeTemplate() { $tplModal.prop('hidden', true); $thumb.trigger('focus'); }
+	$thumb.on('click', function () {
+		$('#mcc-tpl-title').text($('#mcc_template option:selected').text());
+		$tplModal.find('iframe').attr('srcdoc', previews[$('#mcc_template').val()]);
+		$tplModal.prop('hidden', false);
+		$tplModal.find('.mcc-modal-cancel').trigger('focus');
+	});
+	$tplModal.on('click', function (e) { if (e.target === this || $(e.target).is('.mcc-modal-cancel')) { closeTemplate(); } });
+	$(document).on('keydown', function (e) { if (e.key === 'Escape' && !$tplModal.prop('hidden')) { closeTemplate(); } });
+
 	// Send: ask in a pop-up first.
 	var $modal = $('#mcc-modal');
 	$form.find('button[name="mcc_do"][value="send"]').on('click', function (e) {

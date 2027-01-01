@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0
+- Templates list: a "Last edited" column with the date, the time and who did it (your WordPress name, or "AI assistant"). Templates saved before this version say "Not recorded yet" until their next edit.
+- Write page: a small preview of the chosen template, with example content. Click it to enlarge.
+- Write page: an emoji button next to the subject. Search in English or Dutch; the emoji lands where the cursor is. Your recently used ones are on top.
+
 ## 0.13.0
 - AI abilities: delete-draft deletes one draft without sending it, so an assistant can remove its own test drafts. It needs the draft_id, so the open draft is never deleted by accident.
 
