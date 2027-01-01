@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1
+- The enlarged template preview was blank from the second time you opened it. Fixed.
+- Clicking a link in the enlarged preview no longer empties it.
+
 ## 0.14.0
 - Templates list: a "Last edited" column with the date, the time and who did it (your WordPress name, or "AI assistant"). Templates saved before this version say "Not recorded yet" until their next edit.
 - Write page: a small preview of the chosen template, with example content. Click it to enlarge.

@@ -47,6 +47,7 @@ class MCC_Admin {
 				'ajaxUrl'      => admin_url( 'admin-ajax.php' ),
 				'articleNonce' => wp_create_nonce( 'mcc_articles' ),
 				'previewNonce' => wp_create_nonce( 'mcc_template_preview' ),
+				'previewTitle' => __( 'Template preview', 'mc-composer' ),
 				'previewError' => __( 'The preview could not be loaded.', 'mc-composer' ),
 				'emojiUrl'     => MCC_URL . 'assets/emoji.json?ver=' . MCC_VERSION,
 				'emojiGroups'  => array(
@@ -488,7 +489,6 @@ class MCC_Admin {
 			<div id="mcc-tpl-modal" class="mcc-modal" hidden>
 				<div class="mcc-modal-box mcc-tpl-box" role="dialog" aria-modal="true" aria-labelledby="mcc-tpl-title">
 					<h2 id="mcc-tpl-title"></h2>
-					<iframe sandbox="" title="<?php esc_attr_e( 'Template preview', 'mc-composer' ); ?>"></iframe>
 					<p class="mcc-modal-actions"><button type="button" class="button mcc-modal-cancel"><?php esc_html_e( 'Close', 'mc-composer' ); ?></button></p>
 				</div>
 			</div>

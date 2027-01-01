@@ -477,11 +477,17 @@ jQuery(function ($) {
 	$(window).on('resize', scaleThumb);
 	scaleThumb();
 	showTemplate();
-	function closeTemplate() { $tplModal.prop('hidden', true); $thumb.trigger('focus'); }
+	function closeTemplate() {
+		$tplModal.prop('hidden', true).find('iframe').remove();
+		$thumb.trigger('focus');
+	}
 	$thumb.on('click', function () {
 		$('#mcc-tpl-title').text($('#mcc_template option:selected').text());
-		$tplModal.find('iframe').attr('srcdoc', previews[$('#mcc_template').val()]);
 		$tplModal.prop('hidden', false);
+		// A new frame every time, added once the pop-up shows: Chrome leaves a reused, hidden frame blank.
+		// The base keeps a click on a link in the email from replacing the preview.
+		var html = previews[$('#mcc_template').val()].replace(/<head\b[^>]*>/i, '$&<base target="_blank">');
+		$('<iframe sandbox="">').attr({ title: MCC.previewTitle, srcdoc: html }).insertAfter('#mcc-tpl-title');
 		$tplModal.find('.mcc-modal-cancel').trigger('focus');
 	});
 	$tplModal.on('click', function (e) { if (e.target === this || $(e.target).is('.mcc-modal-cancel')) { closeTemplate(); } });
