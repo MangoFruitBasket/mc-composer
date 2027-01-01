@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Velo Nieuwsbrief
  * Description:       Write newsletters in WordPress (text, images, file buttons) and send them through Mailchimp or Laposta using your own HTML templates.
- * Version:           0.12.0
+ * Version:           0.13.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * License:           GPL-2.0-or-later
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MCC_VERSION', '0.12.0' );
+define( 'MCC_VERSION', '0.13.0' );
 define( 'MCC_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MCC_URL', plugin_dir_url( __FILE__ ) );
 
